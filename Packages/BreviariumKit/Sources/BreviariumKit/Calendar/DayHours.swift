@@ -1041,6 +1041,22 @@ extension HourAssembler {
         // At Vespers `$commemoratio` and `@commemoentries` are the concurrence's (St Anthony,
         // a double, commemorated at Sunday's first Vespers, 17 January 2026: no suffrage).
         let engine = Commemorations(corpus: corpus, context: context, calendar: calendar)
+        // Before 1955 at Vespers, `checksuffragium` reads the commemorations only when
+        // `$commemoratio` names an office: the concurrent one, else today's first. Before a Sunday whose eve has no office of its own the suffrage
+        // is said, whatever is commemorated (Cathedra of St Peter, 21 February 2026).
+        if context.editio == .e1954, macroContext.hour == .vesperae,
+            let vespers = engine.divinoAfflatuVespers(day: macroContext.day, month: macroContext.month, year: macroContext.year)
+        {
+            let entries = vespers.commemorations.filter { $0.winnersSection == nil }
+            // Without a concurrent office, `$commemoratio` is still today's own first
+            // commemoration where today's are kept (`horascommon.pl:1072`, "Commemoratio
+            // Sanctorum": St John Bosco before Septuagesima, 31 January 2026).
+            let commemoratio = vespers.concurrent ?? entries.first { $0.ind == 3 }
+            guard let commemoratio else { return true }
+            return !([commemoratio] + entries).contains { c in
+                c.rank.numericPrecedence >= 3 || Self.matches("\(c.rank.title);;\(c.rank.degreeLabel)", "octav")
+            }
+        }
         let commemorated = macroContext.hour == .vesperae
             ? engine.resolve(day: macroContext.day, month: macroContext.month, year: macroContext.year)
             : engine.laudsCommemorations(day: macroContext.day, month: macroContext.month, year: macroContext.year)

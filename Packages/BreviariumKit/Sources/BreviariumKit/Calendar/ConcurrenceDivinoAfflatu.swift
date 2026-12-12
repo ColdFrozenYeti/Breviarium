@@ -14,6 +14,10 @@ public struct DivinoAfflatuVespers: Sendable {
     public var aCapitulo: OccurrenceResult?
     /// The commemorations, in the order they are said, each with its Vespers index.
     public var commemorations: [Commemoration]
+    /// DO's `$commemoratio` at Vespers (`horascommon.pl:1223,1246`): the concurrent
+    /// office, if one is commemorated. `checksuffragium` looks at the commemorations only
+    /// when there is one (`specials.pl:736-757`).
+    public var concurrent: Commemoration? = nil
 }
 
 extension Commemorations {
@@ -335,7 +339,7 @@ extension Commemorations {
             let ka = String(format: "%.0f", a.element.key), kb = String(format: "%.0f", b.element.key)
             return ka == kb ? a.offset < b.offset : ka < kb
         }.map(\.element.commemoration)
-        return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: ordered)
+        return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: ordered, concurrent: cwinner)
     }
 
     /// The winner's own commemoration at Vespers before 1955 (`orationes.pl:265-334`),

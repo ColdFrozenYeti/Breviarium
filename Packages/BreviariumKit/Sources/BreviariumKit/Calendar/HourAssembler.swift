@@ -1757,6 +1757,20 @@ public struct HourAssembler {
         for commemoration: Commemoration, ind: Int, weekName: String, dayOfWeek: Int, day: Int, month: Int, year: Int,
         resolver: SectionResolver, englishResolver: SectionResolver? = nil, officeTitle: String = ""
     ) -> [Unit]? {
+        // DO reads tomorrow's office while `$dayofweek` is tomorrow's (`horascommon.pl:57`,
+        // `occurrence(…, 1)` before today's, `:864`) and caches it, so a `feria` condition in
+        // tomorrow's file is tomorrow's weekday: St Anthony's `[Ant 3] (rubrica 1954 nisi
+        // feria 7)` is absent on Friday evening, and his commemoration at the Sacred
+        // Heart's second Vespers has the Doctors' *O Doctor óptime* (12 June 2026).
+        // The psalter's antiphons and versicles (`getfrompsalterium`) keep today's.
+        let todaysResolver = resolver, todaysEnglishResolver = englishResolver
+        var resolver = resolver, englishResolver = englishResolver
+        if resolver.context.editio == .e1954, ind == 1 {
+            let next = Computus.addDays(1, day: day, month: month, year: year)
+            let feria = Computus.dayOfWeek(day: next.day, month: next.month, year: next.year) + 1
+            resolver.context.feria = feria
+            englishResolver?.context.feria = feria
+        }
         let communeReference = commemoration.rank.communeReference
 
         // `orationes.pl:690-704`: in Paschaltide a commemoration's Commune of Apostles or
@@ -1882,16 +1896,17 @@ public struct HourAssembler {
         }
         let divinoAfflatuVersum = resolver.context.editio == .e1954 ? own("Versum \(ind)") ?? own("Versum \(4 - ind)") : nil
         guard let versumLocation = divinoAfflatuVersum ?? location("Versum \(ind)") ?? location("Versum \(4 - ind)")
-            ?? Self.psalteriumVersumLocation(weekName: weekName, dayOfWeek: dayOfWeek, day: day, ind: ind, officeTitle: officeTitle, resolver: resolver)
+            ?? Self.psalteriumVersumLocation(weekName: weekName, dayOfWeek: dayOfWeek, day: day, ind: ind, officeTitle: officeTitle, resolver: todaysResolver)
         else { return nil }
         func substituted(_ text: String, _ subs: String?, _ resolver: SectionResolver) -> String {
             subs.map { resolver.applySubstitutions($0, to: text) } ?? text
         }
-        let versumLines = substituted(resolver.resolve(path: versumLocation.path, section: versumLocation.section), commemoration.substitutions, resolver)
+        let psalter = versumLocation.path.hasPrefix("Psalterium")
+        let versumLines = substituted((psalter ? todaysResolver : resolver).resolve(path: versumLocation.path, section: versumLocation.section), commemoration.substitutions, resolver)
             .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             .map { Self.applyingSeasonalAlleluia(to: $0, weekName: weekName, isFirstVespers: ind == 1) }
         let englishVersumLines = englishResolver.map { eng in
-            substituted(eng.resolve(path: versumLocation.path, section: versumLocation.section), commemoration.englishSubstitutions, eng)
+            substituted(((psalter ? todaysEnglishResolver : nil) ?? eng).resolve(path: versumLocation.path, section: versumLocation.section), commemoration.englishSubstitutions, eng)
                 .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
                 .map { Self.applyingSeasonalAlleluia(to: $0, weekName: weekName, isFirstVespers: ind == 1, english: true) }
         }
