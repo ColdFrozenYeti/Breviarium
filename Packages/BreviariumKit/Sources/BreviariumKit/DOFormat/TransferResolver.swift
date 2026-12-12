@@ -36,14 +36,15 @@
 public enum TransferResolver {
     /// Parses one Transfer-table file's `MM-DD=source[~source2];;versions` lines,
     /// filtered to lines that apply universally (no `;;` version list at all) or
-    /// explicitly list `"1960"` among their space-separated version tags.
+    /// explicitly list `versionKey` among their space-separated version tags (`"1960"`
+    /// by default; 2.0 Beta 1 reads the `"1954"` and `"DA"` tables too, `Editio.transferKeys`).
     /// `dirge*`/`Hy*`/`C*`-keyed lines are Matins-initial-letter/hymn-shift/coronation
     /// markers this project doesn't use — requiring the key to match `MM-DD` exactly
     /// (mirroring `KalendariaResolver.isDateKey`) skips them the same way
     /// `Directorium.pm`'s `transfered()` does (`next if $key =~ /(dirge|Hy)/i`), plus the
     /// `C##-##` Coronatio-only lines it doesn't separately guard against but this project
     /// has no use for either.
-    public static func parseEntries(_ text: String) -> [String: String] {
+    public static func parseEntries(_ text: String, versionKey: String = "1960") -> [String: String] {
         var entries: [String: String] = [:]
         for line in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
             guard !line.hasPrefix("#"), line.contains("=") else { continue }
@@ -73,7 +74,7 @@ public enum TransferResolver {
             // ordinary Sunday (rank ~5) correctly outranks the low-rank transferred
             // office, needing no further special-casing once the transfer itself is
             // read correctly.
-            if let versionList, !versionList.isEmpty, !appliesTo1960(versionList) { continue }
+            if let versionList, !versionList.isEmpty, !applies(versionList, versionKey: versionKey) { continue }
 
             let fields = withoutVersion.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             guard fields.count == 2, isDateKey(fields[0]) else { continue }
@@ -85,11 +86,10 @@ public enum TransferResolver {
     /// `Directorium.pm:172`: `$ver =~ /\b$_data{$version}{lc($type)}\b/` — for
     /// `"Rubrics 1960 - 1960"` (`Tabulae/data.txt`) that's the literal word `"1960"`,
     /// matched with a word boundary so it doesn't accidentally match inside `"M1963"`.
-    private static func appliesTo1960(_ versionList: Substring) -> Bool {
-        (try? nineteenSixtyWordRegex.firstMatch(in: String(versionList))) != nil
+    /// For 1954 the key is `"1954"`, then `"DA"` (its transferbase), each a word.
+    static func applies(_ versionList: Substring, versionKey: String) -> Bool {
+        versionList.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).contains { $0 == versionKey }
     }
-
-    private nonisolated(unsafe) static let nineteenSixtyWordRegex = try! Regex(#"\b1960\b"#)
 
     private static func isDateKey(_ field: Substring) -> Bool {
         (try? dateKeyRegex.wholeMatch(in: field)) != nil

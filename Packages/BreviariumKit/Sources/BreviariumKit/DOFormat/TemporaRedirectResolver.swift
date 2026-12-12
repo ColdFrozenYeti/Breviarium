@@ -29,14 +29,14 @@ public enum TemporaRedirectResolver {
     /// explicitly list `"1960"` among their space-separated version tags (every real line
     /// in the file carries a tag list — there's no untagged, unconditionally-applied
     /// line) and whose original and redirect paths are both genuine `Tempora/` references.
-    public static func parseEntries(_ text: String) -> [String: String] {
+    public static func parseEntries(_ text: String, versionKey: String = "1960") -> [String: String] {
         var entries: [String: String] = [:]
         for line in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
             guard !line.hasPrefix("#"), line.contains("="), let versionRange = line.range(of: ";;") else { continue }
 
             let withoutVersion = line[line.startIndex..<versionRange.lowerBound]
             let versionList = line[versionRange.upperBound...]
-            guard appliesTo1960(versionList) else { continue }
+            guard appliesTo(versionList, versionKey: versionKey) else { continue }
 
             let fields = withoutVersion.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             guard fields.count == 2, fields[0].hasPrefix("Tempora"), fields[1].hasPrefix("Tempora") else { continue }
@@ -48,9 +48,11 @@ public enum TemporaRedirectResolver {
     /// Same word-boundary match as `TransferResolver.appliesTo1960` (`Directorium.pm`'s
     /// own `$ver =~ $_data{$version}{lc('transfer')}`, which for `"Rubrics 1960 - 1960"`
     /// is the literal word `"1960"`).
-    private static func appliesTo1960(_ versionList: Substring) -> Bool {
-        (try? nineteenSixtyWordRegex.firstMatch(in: String(versionList))) != nil
+    /// DO matches the key unanchored here (`Directorium.pm:120`, `$ver =~ $_data{$version}
+    /// {transfer}`), not as a word; for the keys this app reads (`1960`, `1954`, `DA`) no
+    /// tag in the table contains one inside a longer word, so a word match is the same
+    /// (checked at the pinned commit: no line is tagged `1954` or `DA` at all).
+    private static func appliesTo(_ versionList: Substring, versionKey: String) -> Bool {
+        TransferResolver.applies(versionList, versionKey: versionKey)
     }
-
-    private nonisolated(unsafe) static let nineteenSixtyWordRegex = try! Regex(#"\b1960\b"#)
 }

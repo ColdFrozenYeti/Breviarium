@@ -11,14 +11,21 @@ public struct SanctoralCalendar: Sendable {
     /// `Tabulae/Tempora/Generale.txt`'s own version-gated whole-week redirect table
     /// (`TemporaRedirectResolver`) — see `redirectedTemporalPath`'s own doc comment.
     public var temporaRedirect: [String: String]
+    /// 2.0 Beta 1: the transfer table of the version's `transferbase`, read only where
+    /// `transferTable` has nothing for a date (`Directorium.pm:224-229`,
+    /// `get_from_directorium`, and `:289`, `transfered`). Empty for 1960 and the
+    /// Dominican office, which have no transferbase; for 1954 it is the `DA` table
+    /// (`docs/rubrics-da1954.md` §2).
+    public var baseTransferTable: [String: [String: String]]
 
     public init(
         entries: [String: String], transferTable: [String: [String: String]] = [:],
-        temporaRedirect: [String: String] = [:]
+        temporaRedirect: [String: String] = [:], baseTransferTable: [String: [String: String]] = [:]
     ) {
         self.entries = entries
         self.transferTable = transferTable
         self.temporaRedirect = temporaRedirect
+        self.baseTransferTable = baseTransferTable
     }
 
     /// Candidate `Sancti` file references for a date, in priority order (a Kalendaria
@@ -125,6 +132,13 @@ public struct SanctoralCalendar: Sendable {
     }
 
     private func transferSource(targetKey: String, year: Int, prefix: String = "") -> String? {
+        // DO's `||` chain: the version's own table, then its transferbase's. An empty
+        // value counts as none, as it does in Perl.
+        Self.transferSource(in: transferTable, targetKey: targetKey, year: year, prefix: prefix)
+            ?? Self.transferSource(in: baseTransferTable, targetKey: targetKey, year: year, prefix: prefix)
+    }
+
+    private static func transferSource(in transferTable: [String: [String: String]], targetKey: String, year: Int, prefix: String) -> String? {
         guard !transferTable.isEmpty else { return nil }
 
         let easter = Computus.easter(year: year)
@@ -134,7 +148,7 @@ public struct SanctoralCalendar: Sendable {
         let letterIndex = (easterNumber - 319 + (easter.month == 4 ? 1 : 0)) % 7
         let letterKey = letters[letterIndex]
         let isLeap = Computus.isLeapYear(year)
-        let isJanOrEarlyFeb = Self.isJanuaryOrEarlyFebruaryTransferKey(targetKey)
+        let isJanOrEarlyFeb = isJanuaryOrEarlyFebruaryTransferKey(targetKey)
 
         var source: String?
         if !(isLeap && isJanOrEarlyFeb) {
@@ -209,6 +223,13 @@ public struct SanctoralCalendar: Sendable {
     }
 
     public func isTransferredAwayThisYear(candidateKey: String, year: Int) -> Bool {
+        // `transfered` tries the version's own table, then recurses into its transferbase
+        // (`Directorium.pm:289`).
+        Self.isTransferredAway(in: transferTable, candidateKey: candidateKey, year: year)
+            || Self.isTransferredAway(in: baseTransferTable, candidateKey: candidateKey, year: year)
+    }
+
+    private static func isTransferredAway(in transferTable: [String: [String: String]], candidateKey: String, year: Int) -> Bool {
         guard !transferTable.isEmpty else { return false }
 
         let easter = Computus.easter(year: year)

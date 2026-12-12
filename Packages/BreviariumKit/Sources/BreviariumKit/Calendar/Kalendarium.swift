@@ -39,11 +39,11 @@ public struct KalendariumEntry: Equatable, Sendable {
 public enum Kalendarium {
     /// Every day of a month under a rite read from Divinum Officium (Roman or Dominican).
     public static func month(
-        year: Int, month: Int, rite: Rite, corpus: OfficeCorpus, sanctoralCalendar: SanctoralCalendar
+        year: Int, month: Int, rite: Rite, editio: Editio = .e1962, corpus: OfficeCorpus, sanctoralCalendar: SanctoralCalendar
     ) -> [KalendariumEntry] {
         days(year: year, month: month).compactMap { day, m, y in
             let context = ConditionalContextBuilder.build(
-                day: day, month: m, year: y, ad: "Laudes", rubrica: rite.doVersion, corpus: corpus, sanctoralCalendar: sanctoralCalendar
+                day: day, month: m, year: y, ad: "Laudes", rubrica: rite.doVersion(editio: editio), corpus: corpus, sanctoralCalendar: sanctoralCalendar
             )
             let engine = LiturgicalCalendarEngine(corpus: corpus, context: context, sanctoralCalendar: sanctoralCalendar)
             guard let office = engine.day(day: day, month: m, year: y) else { return nil }

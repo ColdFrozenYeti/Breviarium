@@ -111,10 +111,10 @@ func withoutMartyrology(_ rows: [BilingualRow]) -> [BilingualRow] {
 /// One hour, one date: assembled as the app assembles it.
 func assembleDayHour(
     _ hour: CanonicalHour, day: Int, month: Int, year: Int, priest: Bool, bundle: DataBundle, corpus: OfficeCorpus, english: OfficeCorpus?,
-    calendar: SanctoralCalendar, officium: Officium = .diei, rite: Rite = .romanus
+    calendar: SanctoralCalendar, officium: Officium = .diei, rite: Rite = .romanus, editio: Editio = .e1962
 ) -> (Hour?, String?) {
     let context = ConditionalContextBuilder.build(
-        day: day, month: month, year: year, ad: hour.doName, rubrica: rite.doVersion, corpus: corpus, sanctoralCalendar: calendar
+        day: day, month: month, year: year, ad: hour.doName, rubrica: rite.doVersion(editio: editio), corpus: corpus, sanctoralCalendar: calendar
     )
     let assembled = HourAssembler(corpus: corpus, context: context, calendar: calendar, englishCorpus: english)
         .assemble(hour, day: day, month: month, year: year, priest: priest, officium: officium)
@@ -177,8 +177,10 @@ func dayHoursFullRangeAudit(hour: CanonicalHour) async throws {
     let corpus = bundle.makeLatinCorpus(psalter: env["BREVIARIUM_DEBUG_BEA"] == nil ? .vulgate : .pius12)
     // `BREVIARIUM_DEBUG_RITE=op` (Beta 5) assembles the Dominican office and reads `op/` fixtures.
     let rite: Rite = env["BREVIARIUM_DEBUG_RITE"] == "op" ? .dominicanus : .romanus
-    let prefix = rite == .dominicanus ? "op/" : ""
-    let calendar = bundle.makeSanctoralCalendar(rite: rite)
+    // `BREVIARIUM_DEBUG_RITE=da1954` (2.0 Beta 1) assembles the 1954 office and reads `da1954/` fixtures.
+    let editio: Editio = env["BREVIARIUM_DEBUG_RITE"] == "da1954" ? .e1954 : .e1962
+    let prefix = rite == .dominicanus ? "op/" : editio == .e1954 ? "da1954/" : ""
+    let calendar = bundle.makeSanctoralCalendar(rite: rite, editio: editio)
     // `BREVIARIUM_DEBUG_VOTIVE=C12` or `C9` (Beta 4) assembles the votive office and reads its fixtures.
     let votive = env["BREVIARIUM_DEBUG_VOTIVE"] ?? ""
     let officium: Officium = votive == "C12" ? .parvumBMV : votive == "C9" ? .defunctorum : .diei
@@ -186,12 +188,12 @@ func dayHoursFullRangeAudit(hour: CanonicalHour) async throws {
     let (assembled, title) = SectionResolver.$correctsDOErrors.withValue(env["BREVIARIUM_DEBUG_UNCORRECTED"] == nil) {
         assembleDayHour(
             hour, day: parts[2], month: parts[1], year: parts[0], priest: false, bundle: bundle, corpus: corpus, english: bundle.makeEnglishCorpus(),
-            calendar: calendar, officium: officium, rite: rite
+            calendar: calendar, officium: officium, rite: rite, editio: editio
         )
     }
     var out = "TITLE: \(title ?? "-")\n"
     let debugContext = ConditionalContextBuilder.build(
-        day: parts[2], month: parts[1], year: parts[0], ad: hour.doName, rubrica: rite.doVersion, corpus: corpus, sanctoralCalendar: calendar
+        day: parts[2], month: parts[1], year: parts[0], ad: hour.doName, rubrica: rite.doVersion(editio: editio), corpus: corpus, sanctoralCalendar: calendar
     )
     let commemorated = Commemorations(corpus: corpus, context: debugContext, calendar: calendar).laudsCommemorations(day: parts[2], month: parts[1], year: parts[0])
     out += "LAUDS COMMEMORATIONS: \(commemorated.map(\.path))\n"

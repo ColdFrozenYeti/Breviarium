@@ -94,8 +94,8 @@ public struct PackedBundle: Sendable {
         }
     }
 
-    public func makeSanctoralCalendar(rite: Rite = .romanus) -> SanctoralCalendar {
-        tables.makeSanctoralCalendar(rite: rite)
+    public func makeSanctoralCalendar(rite: Rite = .romanus, editio: Editio = .e1962) -> SanctoralCalendar {
+        tables.makeSanctoralCalendar(rite: rite, editio: editio)
     }
 
     /// Beta 6: Ambrosian Compline, from its own sources.

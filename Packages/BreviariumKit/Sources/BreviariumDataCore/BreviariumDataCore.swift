@@ -14,6 +14,8 @@ public enum BreviariumDataPipeline {
     /// `docs/Beta_4_plan.md`).
     public static let latinTopLevelFolders: Set<String> = [
         "Tempora", "Sancti", "Commune", "Psalterium", "Martyrologium1960",
+        // 2.0 Beta 1: the Martyrology the 1954 office reads (`docs/rubrics-da1954.md` §3).
+        "Martyrologium",
         // Beta 5: the Dominican office (`docs/rubrics-op1962.md` §2).
         "TemporaOP", "SanctiOP", "CommuneOP", "Regula",
     ]
@@ -89,11 +91,35 @@ public enum BreviariumDataPipeline {
             transferTable["S:" + key] = table
         }
         let temporaRedirect = try TemporaRedirectReader.read(temporaRoot: tabulaeRoot.appendingPathComponent("Tempora"))
+        let edition1954 = try edition1954Tables(tabulaeRoot: tabulaeRoot)
 
         return DataBundle(
             latin: latin, latinBea: latinBea, english: english, calendar: calendar,
             transferTable: transferTable, temporaRedirect: temporaRedirect, calendarOP: calendarOP,
-            ambrosian: try ambrosian(root: checkoutRoot.deletingLastPathComponent().appendingPathComponent("ambrosian"))
+            ambrosian: try ambrosian(root: checkoutRoot.deletingLastPathComponent().appendingPathComponent("ambrosian")),
+            edition1954: edition1954
+        )
+    }
+
+    /// 2.0 Beta 1: the 1954 office's calendar, and its transfer tables under its own key
+    /// (`1954`) and its transferbase's (`DA`), each with the Scripture transfers under `S:`
+    /// (`docs/rubrics-da1954.md` §2).
+    static func edition1954Tables(tabulaeRoot: URL) throws -> Edition1954Tables {
+        func transfers(_ key: String) throws -> [String: [String: String]] {
+            var table = try TransferTableReader.readAll(transferRoot: tabulaeRoot.appendingPathComponent("Transfer"), versionKey: key)
+            for (file, entries) in try TransferTableReader.readAll(transferRoot: tabulaeRoot.appendingPathComponent("Stransfer"), versionKey: key) {
+                table["S:" + file] = entries
+            }
+            return table
+        }
+        let keys = Editio.e1954.transferKeys
+        var redirect = try TemporaRedirectReader.read(temporaRoot: tabulaeRoot.appendingPathComponent("Tempora"), versionKey: keys[1])
+        redirect.merge(try TemporaRedirectReader.read(temporaRoot: tabulaeRoot.appendingPathComponent("Tempora"), versionKey: keys[0])) { _, own in own }
+        return Edition1954Tables(
+            calendar: try CalendarChainReader.flattenedCalendar(tabulaeRoot: tabulaeRoot, editio: .e1954),
+            transferTable: try transfers(keys[0]),
+            baseTransferTable: try transfers(keys[1]),
+            temporaRedirect: redirect
         )
     }
 
