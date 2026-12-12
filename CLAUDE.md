@@ -205,7 +205,7 @@ Measured from the user's screenshot of Universalis's calendar list (12 November 
   - `web/cgi-bin/horas/`: the Perl engine, which is the reference for rubrical logic.
   - `docs/how-the-calendar-works.md`.
   - `regress/`: DO's regression date ranges.
-- **Options mapping.** The DO version string is `Rubrics 1960 - 1960` (*Editio 1962*); *Editio 1954* is `Divino Afflatu - 1954`, the root of the chain `Rubrics 1960` is built on (`docs/do-format.md`). Its "Pius XII Psalter" and "Priest" options correspond to our psalter and priest toggle; with "Pius XII Psalter" off, DO shows the Vulgate psalter (the plain `Latin/` tree).
+- **Options mapping.** The DO version string is `Rubrics 1960 - 1960` (*Editio 1962*); *Editio 1954* is `Divino Afflatu - 1954`, whose calendar is the 1960 chain without its 1955 and 1960 layers, and whose transfers fall back to the `DA` tag (`docs/rubrics-da1954.md` §2). Its "Pius XII Psalter" and "Priest" options correspond to our psalter and priest toggle; with "Pius XII Psalter" off, DO shows the Vulgate psalter (the plain `Latin/` tree).
 - **File format.** DO files use `[Section]` headers, conditionals such as `(sed rubrica 1960)`, cross-references such as `@Commune/C3:Section`, `$` and `&` macros, and `v.` / `V.` / `R.` / `!` markers. Understand the format fully before writing the parser; do not guess.
 
 ## Architecture

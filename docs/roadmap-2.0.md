@@ -35,8 +35,8 @@ is checked against them page by page.
   the page, before new offices; the phone checks go on alongside, as the App Store release
   needs a checked app.
 - **The 1954 office** comes first in 2.0 (decided 2026-12-12): DO has it, so it can be
-  checked for every day like the 1962 office, and it is the root of the version chain the
-  engine already reads.
+  checked for every day like the 1962 office, and its calendar is a layer of the chain the
+  engine already reads (`rubrics-da1954.md` §2).
 - **Votive offices** are small and stay inside the Roman rite, which is fully checked.
 - **The Ambrosian offices** can't be checked against DO. The Office of the Dead and the
   Little Office come first, as their sources exist; the full office follows with Church
