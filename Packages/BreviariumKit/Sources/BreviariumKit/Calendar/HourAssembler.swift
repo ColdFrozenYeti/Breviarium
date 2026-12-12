@@ -1895,7 +1895,18 @@ public struct HourAssembler {
             resolver.sectionExists(path: commemoration.path, section: section) ? (commemoration.path, section) : nil
         }
         let divinoAfflatuVersum = resolver.context.editio == .e1954 ? own("Versum \(ind)") ?? own("Versum \(4 - ind)") : nil
-        guard let versumLocation = divinoAfflatuVersum ?? location("Versum \(ind)") ?? location("Versum \(4 - ind)")
+        // `orationes.pl:704` (GitHub #5293): with the Saturday Office of Our Lady
+        // concurrent, a virgin's Commune (C6) gives its `[Versum 1]` for `[Versum 3]` (St
+        // Juliana at the second Vespers of the Sacred Heart's octave day, 19 June 2026).
+        let marianVersum: (path: String, section: String)? = {
+            guard resolver.context.editio == .e1954, ind == 3, divinoAfflatuVersum == nil,
+                let found = location("Versum 3"), found.path.range(of: "Commune/C6", options: .literal) != nil,
+                Commemorations(corpus: corpus, context: context, calendar: calendar)
+                    .divinoAfflatuVespers(day: day, month: month, year: year)?.concurrent?.path.contains("C10") == true
+            else { return nil }
+            return location("Versum 1")
+        }()
+        guard let versumLocation = divinoAfflatuVersum ?? marianVersum ?? location("Versum \(ind)") ?? location("Versum \(4 - ind)")
             ?? Self.psalteriumVersumLocation(weekName: weekName, dayOfWeek: dayOfWeek, day: day, ind: ind, officeTitle: officeTitle, resolver: todaysResolver)
         else { return nil }
         func substituted(_ text: String, _ subs: String?, _ resolver: SectionResolver) -> String {
@@ -2383,7 +2394,12 @@ public struct HourAssembler {
             guard let loc = location(section: section, allowCommune: allowCommune) else { return ([], nil) }
             let text = resolver.resolve(path: loc.path, section: loc.section)
             var pairs = Self.parseAntiphonPsalmPairs(text)
-            if pairs.isEmpty {
+            // Only some antiphons numbered (`Sancti/08-01`, *Tu es Petrus* `;;116` alone):
+            // the others take the default set's psalm at their place (`psalmi.pl:606-609`),
+            // St Peter's Chains at its first Vespers, 31 July 2026.
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
+            let partlyNumbered = context.editio == .e1954 && !pairs.isEmpty && pairs.count < lines.count && lines.count == 5
+            if pairs.isEmpty || partlyNumbered {
                 // `psalmi.pl:606-609`: an antiphon with no `;;N` tag of its own always
                 // pairs positionally with `@p` -- but `@p` is *not* always the festal
                 // "Psalmi Dominica" 109-113 set. `psalmi.pl:499-524`'s own gate
@@ -2420,7 +2436,10 @@ public struct HourAssembler {
                     // unconditionally further down (`psalmi.pl:560-586`'s own check
                     // runs regardless of whether the antiphon already carries a
                     // `;;N` tag) — this default is only the un-overridden baseline.
-                    pairs = zip(antiphons, numbers).map { ($0, $1) }
+                    pairs = zip(antiphons, numbers).map { line, number in
+                        let parts = line.components(separatedBy: ";;")
+                        return parts.count >= 2 ? (parts[0], parts[1]) : (line, number)
+                    }
                 }
             }
             return (pairs, pairs.isEmpty ? nil : loc)
@@ -2453,7 +2472,13 @@ public struct HourAssembler {
         // and its own `[Rule]` has `"Psalm5 Vespera3=113"` (a *different* value from
         // its `"Psalm5 Vespera=116"`, for first Vespers), so the real fifth psalm is
         // 113, not the antiphon's own literal tag.
-        if pairs.count == 5, let override = festalFifthPsalmNumber(office: office, resolver: resolver, isFirstVespers: macroContext.isFirstVespers) {
+        // Before 1955 as DO has it: never over the psalter's weekday psalms (`@antiphones`
+        // empty), and at first Vespers only `Psalm5 Vespera=` (St Martin's `Vespera3=131`
+        // is not said at his first Vespers, 10 November 2026).
+        let divinoAfflatu = context.editio == .e1954
+        if pairs.count == 5, !(divinoAfflatu && usedWeekdaySchedule),
+            let override = festalFifthPsalmNumber(office: office, resolver: resolver, isFirstVespers: macroContext.isFirstVespers, noFallback: divinoAfflatu)
+        {
             pairs[4].psalmNumber = override
         }
         let englishFifthPsalm = englishResolver != nil && pairs.count == 5 && !aCapitulo && !usedWeekdaySchedule
@@ -2918,11 +2943,12 @@ public struct HourAssembler {
     /// `$c` check never actually passes. Removed rather than reconciled: there's no
     /// principled, safely-portable version of "was `$c` left at 4 by some earlier,
     /// unrelated `getproprium` call" to reconstruct.
-    func festalFifthPsalmNumber(office: String, resolver: SectionResolver, isFirstVespers: Bool) -> String? {
+    func festalFifthPsalmNumber(office: String, resolver: SectionResolver, isFirstVespers: Bool, noFallback: Bool = false) -> String? {
         guard resolver.sectionExists(path: office, section: "Rule") else { return nil }
         let ruleText = resolver.resolve(path: office, section: "Rule")
         let preferredKey = isFirstVespers ? "Psalm5 Vespera=" : "Psalm5 Vespera3="
         let fallbackKey = isFirstVespers ? "Psalm5 Vespera3=" : "Psalm5 Vespera="
+        if noFallback, isFirstVespers { return Self.value(forRuleKey: preferredKey, in: ruleText) }
         return Self.value(forRuleKey: preferredKey, in: ruleText) ?? Self.value(forRuleKey: fallbackKey, in: ruleText)
     }
 
