@@ -221,7 +221,9 @@ extension Commemorations {
             } else {
                 cwinner = Commemoration(path: cwinnerResult.winningPath, rank: cwinnerResult.winningRank, ind: 1)
                 if has(cwrankLine, "infra octavam|post Octavam Asc|Vigilia Pent")
-                    || (ccommemoentries.first.map { has(rankLine($0.rank), "infra octavam|post Octavam Asc|Vigilia Pent") } ?? false)
+                    // `$ccommemoentries[0]` is a file name, which never matches (`:1316`): 26
+                    // December 2026 keeps the Christmas octave day after tomorrow's Nat27.
+                    || has(ccommemoentries.first?.path ?? "", "infra octavam|post Octavam Asc|Vigilia Pent")
                 {
                     commemoentries.removeAll {
                         has(rankLine($0.rank), "infra octavam|post Octavam Asc|Vigilia Pent") && !has(rankLine($0.rank), "Dominica")
@@ -281,10 +283,43 @@ extension Commemorations {
         // as 7; each at its own Vespers, an octave at `$octvespera`'s.
         var keyed: [(key: Double, commemoration: Commemoration)] = []
         var ccind = 0
+        // `:265-334`, "add commemorated from winner": the winner's own `[Commemoratio 1]`
+        // or `[Commemoratio 3]`, else its `[Commemoratio]` at first Vespers, for a temporal
+        // office or an octave; an octave's at `$octvespera`'s. Not under a double of the I
+        // class, but in the Easter and Pentecost octaves. A Sunday is keyed 3000, an
+        // octave 1000 on a Sunday evening without a concurrent office, else 7900 and 9900
+        // after the count.
+        let officeWeek = firstVespers ? TemporalCycle.weekName(day: next.day, month: next.month, year: next.year) : weekName
+        if office.winningRank.numericPrecedence < 6 || has(officeWeek, "Pasc[07]|Pent01"),
+            let own = winnersOwnCommemoration(
+                office: office, vespera: firstVespers ? 1 : 3, octvespera: octvespera, resolver: resolver
+            )
+        {
+            ccind += 1
+            let key: Double = has(own.heading, "Dominic[aæ]") ? 3000
+                : has(own.heading, "O[ckt]t[aá]") ? (cwinner == nil && octvespera != 0 ? 1000 : Double(ccind) + 7900)
+                : Double(ccind) + 9900
+            keyed.append((key, own.commemoration))
+        }
         if var c = cwinner {
             if octvespera != 0, octvespera != c.ind, has(c.rank.title, "Octav") { c.ind = octvespera }
             ccind += 1
             keyed.append((10000 - (has(rule(c.path), "infra Octavam Epi") ? 5600 : 9000), c))
+            // `:389-447`, "add commemorated from cwinner": the concurrent office's own
+            // commemoration, keyed 3000 for a Sunday, else after the count (St Joseph's
+            // octave, from the Sunday commemorated at St Mark's second Vespers, 25 April
+            // 2026). Not under a double of the I class, nor when the winner's rule says
+            // "No commemoratio".
+            if office.winningRank.numericPrecedence < 6 || has(officeWeek, "Pasc[07]|Nat0?6"),
+                !has(rule(office.winningPath), "no commemoratio"),
+                let own = winnersOwnCommemoration(
+                    office: OccurrenceResult(sanctoralWins: c.path.hasPrefix("Sancti"), winningPath: c.path, winningRank: c.rank, isSunday: false),
+                    vespera: c.ind, octvespera: octvespera, resolver: resolver, concurrent: true
+                )
+            {
+                ccind += 1
+                keyed.append((has(own.heading, "Dominic[aæ]") ? 3000 : Double(ccind) + 9900, own.commemoration))
+            }
         }
         for (cv, entries) in [(1, ccommemoentries), (3, commemoentries)] {
             for var entry in entries {
@@ -301,5 +336,56 @@ extension Commemorations {
             return ka == kb ? a.offset < b.offset : ka < kb
         }.map(\.element.commemoration)
         return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: ordered)
+    }
+
+    /// The winner's own commemoration at Vespers before 1955 (`orationes.pl:265-334`),
+    /// with the heading DO keys it by: the section's own `!` line, else that of the
+    /// referenced `[Octava]`/`[Commemoratio]`, else *Commemoratio* and the referenced
+    /// office's name (`getrefs`, `:1123`).
+    func winnersOwnCommemoration(
+        office: OccurrenceResult, vespera: Int, octvespera: Int, resolver: SectionResolver, concurrent: Bool = false
+    ) -> (commemoration: Commemoration, heading: String)? {
+        let path = office.winningPath
+        func heading(of section: String, ind: Int) -> String? {
+            guard let body = resolver.unresolvedBody(path: path, section: section) else { return nil }
+            let lines = ConditionalLineProcessor.resolve(lines: body, context: resolver.context)
+            if let own = lines.first(where: { $0.hasPrefix("!") }) { return own }
+            guard let reference = lines.first(where: { $0.hasPrefix("@") }),
+                let match = reference.firstMatch(of: /^@([A-Za-z0-9\/\-]+):([A-Za-z0-9 ]*)/)
+            else { return lines.contains { $0.hasPrefix("Ant.") } ? "" : nil }
+            let file = String(match.1), item = String(match.2).trimmingCharacters(in: .whitespaces)
+            if item.range(of: "commemoratio|octava", options: [.regularExpression, .caseInsensitive]) != nil {
+                for name in [item, "\(item) \(ind)", "\(item) \(ind == 2 ? 1 : 2)"] where resolver.sectionExists(path: file, section: name) {
+                    return resolver.resolve(path: file, section: name).split(separator: "\n").first { $0.hasPrefix("!") }.map(String.init) ?? ""
+                }
+                return nil
+            }
+            guard let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: file)) else { return nil }
+            return "!Commemoratio \(rank.title)"
+        }
+        var section: String?
+        if resolver.sectionExists(path: path, section: "Commemoratio \(vespera)") {
+            section = "Commemoratio \(vespera)"
+        } else if concurrent, octvespera != 0, resolver.sectionExists(path: path, section: "Commemoratio \(octvespera)") {
+            section = "Commemoratio \(octvespera)"
+        } else if resolver.sectionExists(path: path, section: "Commemoratio") {
+            let own = heading(of: "Commemoratio", ind: vespera) ?? ""
+            if vespera != 3 || path.range(of: "Tempora|C12", options: .regularExpression) != nil
+                || own.range(of: "!.*O[ckt]ta", options: .regularExpression) != nil
+            {
+                section = "Commemoratio"
+            }
+        }
+        guard var chosen = section, var text = heading(of: chosen, ind: vespera) else { return nil }
+        var ind = vespera
+        if octvespera != 0, text.range(of: "O[ckt]t[aá]", options: [.regularExpression, .caseInsensitive]) != nil {
+            ind = octvespera
+            chosen = resolver.sectionExists(path: path, section: "Commemoratio \(octvespera)") ? "Commemoratio \(octvespera)" : "Commemoratio"
+            guard let again = heading(of: chosen, ind: ind) else { return nil }
+            text = again
+        }
+        var commemoration = Commemoration(path: path, rank: office.winningRank, ind: ind)
+        commemoration.winnersSection = chosen
+        return (commemoration, text)
     }
 }

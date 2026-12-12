@@ -76,9 +76,12 @@ public struct Occurrence {
     /// (ordinary concurrence, confirmed against the real 2028 fixture) before this
     /// mechanism could matter. Flagged as investigated-and-closed rather than silently
     /// dropped a second time.
-    public static func temporalPath(day: Int, month: Int, year: Int) -> String {
+    public static func temporalPath(day: Int, month: Int, year: Int, editio: Editio = .e1962) -> String {
         let weekday = Computus.dayOfWeek(day: day, month: month, year: year)
-        if month == 12, (26...31).contains(day), weekday == 0 {
+        // Before 1955 DO names the day `Nat<day>` (`Date.pm:39`); the transfer table moves
+        // the Sunday's office (`Transfer/b.txt`, `12-30=Tempora/Nat1-0;;… DA`; 27
+        // December 2026 is St John's, with the Sunday on the 30th).
+        if month == 12, (26...31).contains(day), weekday == 0, editio == .e1962 {
             return "Tempora/Nat1-0"
         }
         let week = TemporalCycle.weekName(day: day, month: month, year: year)
@@ -103,7 +106,8 @@ public struct Occurrence {
     /// first Vespers the evening before, and any commemoration runner-up lookup for
     /// nearby days) was computing its temporal file from the wrong path.
     public static func temporalPath(day: Int, month: Int, year: Int, calendar: SanctoralCalendar) -> String {
-        let path = calendar.transferredTemporalPath(day: day, month: month, year: year) ?? temporalPath(day: day, month: month, year: year)
+        let path = calendar.transferredTemporalPath(day: day, month: month, year: year)
+            ?? temporalPath(day: day, month: month, year: year, editio: calendar.editio)
         return calendar.redirectedTemporalPath(path)
     }
 

@@ -505,7 +505,7 @@ public struct SectionResolver {
     /// Applies a chain of `@`-inclusion substitution directives to `text`: either a
     /// 1-indexed line selector (`3`, `3-5`, or negated `!3-5` to keep everything
     /// *except* that range) or a `s/pattern/replacement/flags` regex substitution.
-    private func applySubstitutions(_ subs: String, to text: String) -> String {
+    func applySubstitutions(_ subs: String, to text: String) -> String {
         var result = text
         var cursor = subs.startIndex
 

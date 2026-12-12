@@ -17,6 +17,9 @@ public struct SanctoralCalendar: Sendable {
     /// Dominican office, which have no transferbase; for 1954 it is the `DA` table
     /// (`docs/rubrics-da1954.md` §2).
     public var baseTransferTable: [String: [String: String]]
+    /// The edition the tables are for: before 1955 a Sunday from 26 to 31 December is
+    /// moved only by the transfer table (`Occurrence.temporalPath`).
+    public var editio: Editio = .e1962
 
     public init(
         entries: [String: String], transferTable: [String: [String: String]] = [:],

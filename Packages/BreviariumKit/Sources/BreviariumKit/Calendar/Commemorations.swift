@@ -22,6 +22,15 @@ public struct Commemoration: Equatable, Sendable {
     /// before this field existed, reusing the winning office's own `ind` for every
     /// commemoration regardless of source).
     public var ind: Int
+    /// Before 1955, the Vespers winner's own `[Commemoratio]` section that brings this
+    /// commemoration (`orationes.pl:265-334`), said from that section as `getrefs` reads
+    /// it: `path` is then the winner's file. `Tempora/Pasc6-0`'s `@Tempora/Pasc5-4:Oratio`
+    /// (the Ascension's octave under the Sunday after it).
+    public var winnersSection: String? = nil
+    /// An `@file:Oratio` reference's substitutions, applied to the antiphon, the versicle
+    /// and the collect (`getrefs`, `orationes.pl:1098-1100`), in each language.
+    public var substitutions: String? = nil
+    public var englishSubstitutions: String? = nil
 }
 
 /// Decides which offices are commemorated at the Vespers `Concurrence` says is actually

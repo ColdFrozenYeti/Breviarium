@@ -136,10 +136,12 @@ public struct DataBundle: Codable, Sendable {
         // `DA` tables as its transferbase. Its Tempora redirect table is empty: no line of
         // `Tabulae/Tempora/Generale.txt` is tagged `1954` or `DA`.
         if editio.effective(for: rite) == .e1954, let tables = edition1954 {
-            return SanctoralCalendar(
+            var calendar = SanctoralCalendar(
                 entries: tables.calendar, transferTable: tables.transferTable,
                 temporaRedirect: tables.temporaRedirect, baseTransferTable: tables.baseTransferTable
             )
+            calendar.editio = .e1954
+            return calendar
         }
         switch rite {
         case .romanus, .ambrosianus:
