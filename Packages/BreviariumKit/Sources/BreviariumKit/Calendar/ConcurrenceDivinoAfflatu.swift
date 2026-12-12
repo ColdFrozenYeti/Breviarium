@@ -342,6 +342,55 @@ extension Commemorations {
         return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: ordered, concurrent: cwinner)
     }
 
+    /// The commemorations at Lauds before 1955, in the order they are said
+    /// (`orationes.pl:256-600` with `@cvesp = (2)`): the winner's own (its `[Commemoratio
+    /// 2]`, else `[Commemoratio]`), then the day's other offices by rank, a Sunday as 7,
+    /// each followed by its own commemoration. A Sunday named in a heading is keyed 3000,
+    /// an octave 7900 and anything else 9900, after the count; `sort keys %cc` sorts the
+    /// keys as strings. Nothing on a day of rank 7, and no office's own commemoration
+    /// under a double of the I class but in the Easter octave (the winner's, in the
+    /// Pentecost octave too). The Sunday in the Epiphany octave under the Holy Family (11
+    /// January 2026), the vigil of Ss. Peter and Paul anticipated on Saturday 27 June 2026.
+    public func divinoAfflatuLauds(day: Int, month: Int, year: Int, winner: OccurrenceResult) -> [Commemoration] {
+        guard winner.winningRank.numericPrecedence < 7 else { return [] }
+        let resolver = SectionResolver(corpus: corpus, context: context)
+        let weekName = TemporalCycle.weekName(day: day, month: month, year: year)
+        func has(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        func rule(_ path: String) -> String { resolver.sectionExists(path: path, section: "Rule") ? resolver.resolve(path: path, section: "Rule") : "" }
+        var keyed: [(key: Double, commemoration: Commemoration)] = []
+        var ccind = 0
+        func ownKey(_ heading: String) -> Double {
+            has(heading, "Dominic[aæ]") ? 3000 : has(heading, "O[ckt]t[aá]") ? Double(ccind) + 7900 : Double(ccind) + 9900
+        }
+        if winner.winningRank.numericPrecedence < 6 || has(weekName, "Pasc[07]|Pent01"),
+            let own = winnersOwnCommemoration(office: winner, vespera: 2, octvespera: 0, resolver: resolver)
+        {
+            ccind += 1
+            keyed.append((ownKey(own.heading), own.commemoration))
+        }
+        let theirsAllowed = (winner.winningRank.numericPrecedence < 6 || has(weekName, "Pasc[07]"))
+            && !has(rule(winner.winningPath), "no commemoratio")
+        for var entry in runnersUp(day: day, month: month, year: year, winnerPath: winner.winningPath, ind: 2) {
+            entry.ind = 2
+            ccind += 1
+            let base = has(entry.rank.title, "Dominic") || entry.path.hasSuffix("01-05") ? 7000 : entry.rank.numericPrecedence * 1000
+            keyed.append((10000 - base + Double(ccind), entry))
+            if theirsAllowed, entry.path.hasPrefix("Commune") == false,
+                let theirs = winnersOwnCommemoration(
+                    office: OccurrenceResult(sanctoralWins: entry.path.hasPrefix("Sancti"), winningPath: entry.path, winningRank: entry.rank, isSunday: false),
+                    vespera: 2, octvespera: 0, resolver: resolver
+                )
+            {
+                ccind += 1
+                keyed.append((ownKey(theirs.heading), theirs.commemoration))
+            }
+        }
+        return keyed.enumerated().sorted { a, b in
+            let ka = String(format: "%.0f", a.element.key), kb = String(format: "%.0f", b.element.key)
+            return ka == kb ? a.offset < b.offset : ka < kb
+        }.map(\.element.commemoration)
+    }
+
     /// The winner's own commemoration at Vespers before 1955 (`orationes.pl:265-334`),
     /// with the heading DO keys it by: the section's own `!` line, else that of the
     /// referenced `[Octava]`/`[Commemoratio]`, else *Commemoratio* and the referenced

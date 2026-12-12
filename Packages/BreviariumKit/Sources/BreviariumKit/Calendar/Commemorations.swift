@@ -407,11 +407,16 @@ public struct Commemorations {
                 // no saint below I. classis, and one of rank 6 that isn't a Sunday, feria
                 // or octave day no Simplex; `climit1960` doesn't apply. A Simplex has no
                 // second Vespers (`:338`).
-                if let temporalRank {
+                // The test is on the day's saint (`$srank`); when it fails, the others go
+                // with it (`@commemoentries = ()`), and when it passes they stay, whatever
+                // their rank (Ss. Basilides and companions after St John of St Facundus
+                // under the Sacred Heart, 12 June 2026).
+                if let temporalRank, candidateIndex == 0 {
                     let t = temporalRank.numericPrecedence, s = rank.numericPrecedence
-                    if t >= 7, s < 6 { continue }
                     let tLine = "\(temporalRank.title);;\(temporalRank.degreeLabel)"
-                    if !matches(tLine, "Dominica(?!.*Trinitatis)|Feria|Sabbato|In Octava"), t >= 6, s < 2.1 { continue }
+                    if (t >= 7 && s < 6) || (!matches(tLine, "Dominica(?!.*Trinitatis)|Feria|Sabbato|In Octava") && t >= 6 && s < 2.1) {
+                        break
+                    }
                 }
                 if ind != 2, !keepSimplex, rank.numericPrecedence < 2 { continue }
             } else if ind == 2 {

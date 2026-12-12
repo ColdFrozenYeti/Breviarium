@@ -32,6 +32,9 @@ public struct MacroContext: Sendable {
     public var day: Int = 0
     public var month: Int = 0
     public var year: Int = 0
+    /// `$litaniaflag`: inside the Greater Litanies, `Dominus_vobiscum1` is
+    /// `Dominus_vobiscum2` for a non-priest (`horasscripts.pl:130-140`).
+    public var litaniaFlag: Bool = false
 
     public init(
         weekName: String, dayOfWeek: Int, priest: Bool,
@@ -75,6 +78,7 @@ public enum ScriptMacros {
         // Prime and Compline after their preces under 1954 (`horasscripts.pl:130-134`); the
         // assembler swaps in `[Dominus]`'s fifth line when preces were said without a priest.
         // (1962 keeps the name unresolved: only the Greater Litanies use it, as `Dominus_vobiscum2`.)
+        case "Dominus_vobiscum1" where context.litaniaFlag: return dominusVobiscum2(context: context, resolver: resolver)
         case "Dominus_vobiscum1" where resolver.context.editio == .e1954: return dominusVobiscum(context: context, resolver: resolver)
         case "Dominus_vobiscum2": return dominusVobiscum2(context: context, resolver: resolver)
         case "Benedicamus_Domino": return benedicamusDomino(context: context, resolver: resolver)

@@ -1067,6 +1067,20 @@ extension HourAssembler {
                 c.rank.numericPrecedence >= 3 || Self.matches("\(c.rank.title);;\(c.rank.degreeLabel)", "octav")
             }
         }
+        // At Lauds before 1955 `$commemoratio` is the first office commemorated, a feria
+        // that isn't privileged not among them (`getcommemoratio`), and the offices are
+        // checked for "in…Octav" (Our Lady on Saturday, 20 June 2026, with St Silverius:
+        // the suffrage is said, the Saturday "post Octavam Pentecostes" not counting).
+        if context.editio == .e1954, macroContext.hour == .laudes {
+            let entries = engine.laudsCommemorations(day: macroContext.day, month: macroContext.month, year: macroContext.year).filter { c in
+                !(c.rank.numericPrecedence < 2.1 && c.rank.numericPrecedence != 1.15 && Self.matches(c.rank.degreeLabel, "Feria"))
+            }
+            guard let first = entries.first else { return true }
+            if Self.matches("\(first.rank.title);;\(first.rank.degreeLabel)", "octav") { return false }
+            return !entries.contains { c in
+                c.rank.numericPrecedence >= 3 || Self.matches("\(c.rank.title);;\(c.rank.degreeLabel)", "in.*Octav")
+            }
+        }
         let commemorated = macroContext.hour == .vesperae
             ? engine.resolve(day: macroContext.day, month: macroContext.month, year: macroContext.year)
             : engine.laudsCommemorations(day: macroContext.day, month: macroContext.month, year: macroContext.year)
@@ -1721,7 +1735,18 @@ extension HourAssembler {
             return Psalm.parseVerses(eng.resolvePsalmText(path: path, section: RawSectionParser.wholeFileSectionName)
                 .split(separator: "\n", omittingEmptySubsequences: false).map(String.init))
         }
-        units.append(contentsOf: Self.pairedVerses(latin: latinVerses, english: englishVerses))
+        var verses = Self.pairedVerses(latin: latinVerses, english: englishVerses)
+        // Before 1955 the antiphon's opening, said alone, is marked where the canticle
+        // takes it up (`horasscripts.pl:619-621`, `getantcross`; not for the Magnificat):
+        // "Benedíctus. ‡" / "Benedíctus ‡ ✠ Dóminus" (16 February 2026).
+        if context.editio == .e1954, let opening = units.last, case .antiphon(let latin, let english) = opening {
+            let (tagged, latinMatched, englishMatched) = Self.applyingAntiphonDagger(antiphon: latin, englishAntiphon: english, psalmContent: verses)
+            verses = tagged
+            if latinMatched || englishMatched {
+                units[units.count - 1] = .antiphon(latinMatched ? "\(latin) ‡" : latin, english: englishMatched ? english.map { "\($0) ‡" } : english)
+            }
+        }
+        units.append(contentsOf: verses)
         units.append(contentsOf: gloriaUnits(resolver: resolver, macroContext: macroContext, englishResolver: englishResolver))
         if let antiphons {
             units.append(.antiphon(Self.closingAntiphon(antiphons.latin), english: antiphons.english.map(Self.closingAntiphon)))
