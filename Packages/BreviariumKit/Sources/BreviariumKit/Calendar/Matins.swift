@@ -51,6 +51,9 @@ extension HourAssembler {
         var commemoratio: String?
         /// Its Latin `[Rank]` (`$commemoratio{Rank}`), which DO tests in every language.
         var commemoratioRank = ""
+        /// `$commemoentries[1]`, the second commemorated office (1954: the legend read
+        /// when the first is a day within an octave, `specmatins.pl:1182-1188`).
+        var commemoratio2: String? = nil
 
         var office: String { winner.winningPath }
         var paschal: Bool { weekName.range(of: "Pasc", options: .caseInsensitive) != nil }
@@ -106,9 +109,10 @@ extension HourAssembler {
                 scriptura = path
             }
         }
-        let commemoratio = context.rite == .dominicanus
-            ? Commemorations(corpus: corpus, context: context, calendar: calendar).laudsCommemorations(day: day, month: month, year: year).first?.path
-            : nil
+        let commemorated = context.rite == .dominicanus || context.editio == .e1954
+            ? Commemorations(corpus: corpus, context: context, calendar: calendar).laudsCommemorations(day: day, month: month, year: year).map(\.path)
+            : []
+        let commemoratio = commemorated.first
         let reference = winner.winningRank.communeReference
         let commune = reference.isEmpty ? nil : Self.paschalCommuneFallbackPath(reference, weekName: macroContext.weekName, resolver: resolver)
         return MatinsDay(
@@ -124,7 +128,8 @@ extension HourAssembler {
                 section: "Lectio1"
             ).range(of: #"!.*? 1:1-"#, options: .regularExpression) != nil,
             commemoratio: commemoratio,
-            commemoratioRank: commemoratio.map { resolver.resolveRank(path: $0) } ?? ""
+            commemoratioRank: commemoratio.map { resolver.resolveRank(path: $0) } ?? "",
+            commemoratio2: commemorated.count > 1 ? commemorated[1] : nil
         )
     }
 
@@ -137,7 +142,7 @@ extension HourAssembler {
     ) -> Section? {
         let special = "Psalterium/Special/Matutinum Special"
         var season = Self.tempora(
-            caller: "Invitatorium", weekName: matins.weekName, dayOfWeek: matins.dayOfWeek, day: macroContext.officeDay,
+            editio: context.editio, caller: "Invitatorium", weekName: matins.weekName, dayOfWeek: matins.dayOfWeek, day: macroContext.officeDay,
             officeTitle: matins.winner.winningRank.title
         )
         if matins.weekName.range(of: "^Adv[34]$", options: .regularExpression) != nil { season = "Adv3" }
@@ -309,14 +314,15 @@ extension HourAssembler {
         if !resolver.sectionExists(path: matins.office, section: "Hymnus Matutinum"),
             matins.rule.range(of: "C[45]", options: .regularExpression) != nil,
             // `checkmtv`'s version-name test: not the Dominican "1962" without `;mtv`.
-            resolver.context.rite != .dominicanus || matins.rule.range(of: ";mtv", options: .caseInsensitive) != nil
+            (resolver.context.rite != .dominicanus && context.editio == .e1962)
+                || matins.rule.range(of: ";mtv", options: .caseInsensitive) != nil
         {
             name += "1"
         }
         var location = proprium("\(name) Matutinum", flag: true, winner: matins.winner, resolver: resolver, weekName: matins.weekName)
         if location == nil {
             let season = Self.tempora(
-                caller: "Hymnus matutinum", weekName: matins.weekName, dayOfWeek: matins.dayOfWeek, day: macroContext.officeDay,
+                editio: context.editio, caller: "Hymnus matutinum", weekName: matins.weekName, dayOfWeek: matins.dayOfWeek, day: macroContext.officeDay,
                 officeTitle: matins.winner.winningRank.title
             )
             var section = season.isEmpty ? "Day\(matins.dayOfWeek) Hymnus" : "Hymnus \(season)"
@@ -363,7 +369,7 @@ extension HourAssembler {
         func has(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
         let dayOfWeek = matins.dayOfWeek
         let season = Self.tempora(
-            caller: "Psalmi Matutinum", weekName: matins.weekName, dayOfWeek: dayOfWeek, day: macroContext.officeDay,
+            editio: context.editio, caller: "Psalmi Matutinum", weekName: matins.weekName, dayOfWeek: dayOfWeek, day: macroContext.officeDay,
             officeTitle: matins.winner.winningRank.title
         )
         let properAnt = proprium("Ant Matutinum", flag: false, winner: matins.winner, resolver: resolver, weekName: matins.weekName)
@@ -386,7 +392,7 @@ extension HourAssembler {
                 if dayOfWeek == 0 {
                     for i in 1...3 { setVersum("\(season) \(i) Versum", at: (i - 1) * 5 + 3) }
                     // `:271`, 1960 only: the Dominican Sunday keeps the third nocturn's.
-                    if psalmi.count > 14, context.rite != .dominicanus { (psalmi[13], psalmi[14]) = (psalmi[3], psalmi[4]) }
+                    if psalmi.count > 14, context.rite != .dominicanus, context.editio == .e1962 { (psalmi[13], psalmi[14]) = (psalmi[3], psalmi[4]) }
                 } else {
                     var i = dayOfWeek
                     if i > 3 { i -= 3 }
@@ -822,7 +828,8 @@ extension HourAssembler {
                 blessings[0] = first
             }
             if nocturn == 3, !has(office, "12-25"),
-                lectioText(9, matins: matins, resolver: resolver).range(of: #"!(?:Matt|Marc|Luc|Joannes|Ioannes)"#, options: .regularExpression) != nil,
+                // DO reads the ninth lesson in Latin (`lectio(9, 'Latin')`) for both columns.
+                lectioText(9, matins: matins, resolver: SectionResolver(corpus: corpus, context: resolver.context)).range(of: #"!(?:Matt|Marc|Luc|Joannes|Ioannes)"#, options: .regularExpression) != nil,
                 let ev9 = lines("Evangelica9").first, blessings.count > 2
             {
                 blessings[2] = ev9
@@ -962,6 +969,12 @@ extension HourAssembler {
             num = 7
         } else if num == 3, lessonType == .sanctoral {
             num = 4
+        } else if num == 3, context.editio == .e1954, !has(rule, "1 et 2 lectiones"), office.hasPrefix("Sancti"), matins.rank < 2,
+            !has(matins.winner.winningRank.title + ";;" + matins.winner.winningRank.degreeLabel + ";;" + matins.winner.winningRank.communeReference,
+                 #"vigil|(vide|ex) C10"#)
+        {
+            // `specmatins.pl:741-751`, before 1955: a Simplex saint's third lesson is its legend.
+            num = 4
         }
         let nocturn = (num - 1) / 3 + 1
         var source = office
@@ -1019,9 +1032,25 @@ extension HourAssembler {
         // `:906-924`: in the first nocturn, when the commemorated feria reads a homily, the
         // Commune's lessons rather than the Scripture (St Thomas Aquinas in Lent, whose
         // Dominican office has no lessons of its own, 7 March 2026).
-        if text == nil, nocturn == 1, !has(rule, "in 1 Nocturno"), let scriptura = matins.scriptura,
-            let first = section(scriptura, "Lectio1"),
-            has(first, #"!(Matt|Mark|Marc|Luke|Luc|Joannes|Ioannes|John)\s+[0-9]+:[0-9]+-[0-9]+"#),
+        // `:903-913`: an office `ex Tempora` of a double major or above reads its feast's
+        // lessons (the octave day of Corpus Christi, 11 June 2026, before 1955).
+        if text == nil, matins.communeIsEx, matins.rank > 3, let commune = matins.commune, commune.hasPrefix("Tempora"),
+            let c = section(commune, "Lectio\(num)")
+        {
+            text = c
+            source = commune
+        }
+        // Before 1955 DO's `$homilyflag` is the commemorated office's (Latin) first lesson,
+        // a vigil's excepted (`:762-763`, `:902-903`): St Gregory in Lent, 12 March 2026.
+        let homilySource: String? = {
+            guard context.editio == .e1954 else { return matins.scriptura }
+            guard let c = matins.commemoratio, !has(matins.commemoratioRank, "vigilia") else { return nil }
+            return c
+        }()
+        let homilyResolver = context.editio == .e1954 ? SectionResolver(corpus: corpus, context: resolver.context) : resolver
+        if text == nil, nocturn == 1, !has(rule, "in 1 Nocturno"), let homilySource,
+            homilyResolver.sectionExists(path: homilySource, section: "Lectio1"),
+            has(homilyResolver.resolve(path: homilySource, section: "Lectio1"), #"!(Matt|Mark|Marc|Luke|Luc|Joannes|Ioannes|John)\s+[0-9]+:[0-9]+-[0-9]+"#),
             let commune = matins.commune, let c = section(commune, "Lectio\(num)")
         {
             text = c
@@ -1034,8 +1063,12 @@ extension HourAssembler {
         {
             var file = commune
             var name = "Lectio\(num)"
-            if let match = rule.firstMatch(of: /(?i)in (\d) Nocturno Lectiones ex (Commune|C\d+[a-z]*) in (\d+) loco/),
-                Int(match.1) == nocturn, let loco = Int(match.3)
+            // DO's pattern names the nocturn (`in $nocturn Nocturno …`): a rule may give each
+            // nocturn its own (St Agatha before 1955, the third nocturn "in 3 loco").
+            let matchesLoco = context.editio == .e1954
+                ? rule.matches(of: /(?i)in (\d) Nocturno Lectiones ex (Commune|C\d+[a-z]*) in (\d+) loco/).first { Int($0.1) == nocturn }
+                : rule.firstMatch(of: /(?i)in (\d) Nocturno Lectiones ex (Commune|C\d+[a-z]*) in (\d+) loco/)
+            if let match = matchesLoco, Int(match.1) == nocturn, let loco = Int(match.3)
             {
                 if match.2 != "Commune" { file = "Commune/\(match.2)" }
                 if loco > 1 { name += " in \(loco) loco" }
@@ -1163,6 +1196,13 @@ extension HourAssembler {
                 }
             }
         }
+        if context.editio == .e1954, let diverted = divinoAfflatuLastLesson(
+            num: num, wo: text, matins: matins, resolver: resolver, section: section
+        ) {
+            text = diverted.text
+            source = diverted.source
+            commemorated = diverted.source == office ? nil : diverted.source
+        }
         // The III class feast's legend (`:1215-1234`): `Lectio94`, else lessons 4, 5, 6 joined.
         // After a commemorated legend DO joins on that office's lessons 5 and 6 as well,
         // repeating the legend it has just read (St Denis, 9 October 2026): not done here.
@@ -1207,6 +1247,94 @@ extension HourAssembler {
         }
         if lessonType != .defaultType || (office.hasPrefix("Sancti") && matins.rank < 2), num > 2 { responsoryNumber = 3 }
         return LectioSource(text: text ?? "", responsoryPath: source, responsoryNumber: responsoryNumber, hashPath: hashPath)
+    }
+
+    /// `specmatins.pl:1051-1213` before 1955: the last lesson "diverged to the legend of
+    /// the commemorated saint". The ninth lesson of a nine-lesson office (not on a Sunday,
+    /// nor with a ninth responsory of its own), the third of a saint's three-lesson office,
+    /// or a Simplex's diverted third, becomes the office's own `Lectio94`/`Lectio93`, the
+    /// commemorated feria's homily, a commemorated vigil's Gospel, or the commemorated
+    /// saint's legend under a *Commemoratio* heading. Returns nil when the lesson stays.
+    func divinoAfflatuLastLesson(
+        num: Int, wo: String?, matins: MatinsDay, resolver: SectionResolver, section: (String?, String) -> String?
+    ) -> (text: String, source: String)? {
+        func has(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        let office = matins.office
+        let rule = matins.rule
+        let winnerRank = matins.winner.winningRank.title + ";;" + matins.winner.winningRank.degreeLabel
+        let applies = (!has(matins.commune ?? "", "C10") && !has(rule, "no93") && !has(winnerRank, "Octav.*(Epi|Corp)")
+            && ((has(rule, "9 lectio") && num == 9 && !(section(office, "Responsory9") != nil || has(winnerRank, "Dominica")))
+                || (!has(rule, "(9|12) lectio") && num == 3 && !office.hasPrefix("Tempora") && section(office, "Responsory3") == nil)))
+            || (matins.rank < 2 && office.hasPrefix("Sancti") && num == 4)
+        guard applies else { return nil }
+        var result: (text: String, source: String)?
+        var lastHash = office
+        var fromWinner = false
+        if has(matins.winner.winningRank.degreeLabel, "Simplex"), let own = section(office, "Lectio94") {
+            result = (own, office)
+            fromWinner = true
+        } else if let own = section(office, "Lectio93") {
+            result = (own, office)
+            fromWinner = true
+        }
+        let gospel = #"!(Matt|Mark|Marc|Luke|Luc|Joannes|Ioannes|John)\s+[0-9]+:[0-9]+-[0-9]+"#
+        let commemoratio = matins.commemoratio
+        let commemoratioRank = matins.commemoratioRank
+        let rankFields = commemoratioRank.components(separatedBy: ";;")
+        let comrank = rankFields.count > 2 ? Double(rankFields[2].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 : 0
+        // DO reads `$commemoratio{Lectio1}` in Latin for every column.
+        let latin = SectionResolver(corpus: corpus, context: resolver.context)
+        var homilyflag = commemoratio.map { latin.sectionExists(path: $0, section: "Lectio1") && has(latin.resolve(path: $0, section: "Lectio1"), gospel) } == true ? 1 : 0
+        if homilyflag == 1, has(commemoratioRank, "vigilia") { homilyflag = 9 }
+        let comment = resolver.resolve(path: "Psalterium/Comment", section: "Lectio").split(separator: "\n").map(String.init)
+        if let commemoratio, (commemoratio.hasPrefix("Tempora") && !has(commemoratio, "Nat(29|30|31)")) || has(commemoratio, "01-05$"),
+            comrank > 1, matins.rank > 4 || homilyflag == 1
+        {
+            var j0 = homilyflag != 0 ? 1 : 7
+            var wc = section(commemoratio, "Lectio\(j0)")
+            if homilyflag == 1 || wc != nil {
+                if wc == nil { j0 = 1; wc = section(commemoratio, "Lectio1") }
+                if let wc, comment.count > 3 {
+                    let note = has(commemoratioRank, "Feria") ? comment[0] : has(commemoratio, "01-05$") ? comment[3] : comment[1]
+                    result = ("!" + note + "\n" + wc, commemoratio)
+                    lastHash = commemoratio
+                }
+            }
+        }
+        let heading = resolver.resolve(path: "Psalterium/Common/Translate", section: "Commemoratio").trimmingCharacters(in: .whitespacesAndNewlines)
+        if homilyflag == 9, let commemoratio, let first = section(commemoratio, "Lectio1") {
+            let name = rankFields.first ?? ""
+            result = ("!\(heading): \(name)\n" + first, commemoratio)
+            lastHash = commemoratio
+        }
+        if !fromWinner, let commemoratio,
+            (commemoratio.hasPrefix("Sancti") && has(commemoratioRank, #"S\. "#)) || has(commemoratioRank, "infra octavam")
+        {
+            var wc = section(commemoratio, "Lectio94")
+            if wc == nil, !has(commemoratioRank, "infra octav") {
+                var joined = ""
+                for i in 4..<7 {
+                    guard let next = section(commemoratio, "Lectio\(i)"), i == 4 || !next.contains("!") else { break }
+                    if let underscore = joined.range(of: "_") { joined = String(joined[..<underscore.lowerBound]) }
+                    joined += (joined.isEmpty ? "" : "\n") + next
+                }
+                wc = joined.isEmpty ? nil : joined
+            }
+            if wc == nil { wc = section(commemoratio, "Lectio93") }
+            var legendPath = commemoratio
+            if wc == nil, has(commemoratioRank, "infra octav"), let second = matins.commemoratio2 {
+                legendPath = second
+                let joined = (4..<7).compactMap { section(second, "Lectio\($0)") }.joined()
+                wc = section(second, "Lectio94") ?? (joined.isEmpty ? nil : joined) ?? section(second, "Lectio93")
+            }
+            if let wc {
+                let title = resolver.resolveRank(path: legendPath).components(separatedBy: ";;").first ?? ""
+                result = (wc.hasPrefix("!") ? wc : "!\(heading): \(title)\n" + wc, legendPath)
+                lastHash = legendPath
+            }
+        }
+        if let vigil = section(lastHash, "Lectio Vigilia") { result = (vigil, lastHash) }
+        return result
     }
 
     /// The lesson as units: its heading (*Lectio i*), its title and reference lines, the
@@ -1278,7 +1406,7 @@ extension HourAssembler {
     /// from the lesson's source, the winner, then its Commune; with its Gloria.
     func responsoryLines(_ lesson: Int, source: LectioSource, matins: MatinsDay, resolver: SectionResolver) -> [String] {
         var number = source.responsoryNumber
-        if matins.office.hasPrefix("Tempora"), matins.dayOfWeek == 0, context.rite != .dominicanus,
+        if matins.office.hasPrefix("Tempora"), matins.dayOfWeek == 0, context.rite != .dominicanus, context.editio == .e1962,
             matins.weekName.range(of: "(Adv|Quad)", options: .regularExpression) != nil, number == 3
         {
             number = 9
@@ -1304,7 +1432,7 @@ extension HourAssembler {
         // before the lesson source's, then the Commune's.
         // The 1960 tests are by the version name (`/1955|1960/`, `/1960/`), so not for the
         // Dominican "1962": no `Responsory… 1960`, no "scriptura1960" and no Commune.
-        let roman1960 = resolver.context.rite != .dominicanus
+        let roman1960 = resolver.context.rite != .dominicanus && resolver.context.editio == .e1962
         if roman1960, let own1960 = find(source.hashPath ?? matins.office, "\(name) 1960") {
             found = own1960
         } else if has(matins.rule, "Responsory Feria") || (roman1960 && has(matins.rule, "scriptura1960") && find(matins.office, name) == nil) {
@@ -1403,6 +1531,11 @@ extension HourAssembler {
             let englishMatches = englishPiece.map { $0.isReference == piece.isReference } ?? false
             if piece.isReference {
                 units.append(.psalmTitle(piece.texts.first ?? "", english: englishMatches ? englishPiece?.texts.first : nil))
+            } else if !englishMatches, let englishPiece, englishPiece.isReference, piece.texts.count == 1 {
+                // A Latin source line without its `!` against the English one with it (the
+                // Bull *Ineffabilis* in the octave of the Immaculate Conception,
+                // `Sancti/12-10bmv`): the one title, in both columns.
+                units.append(.lesson(LessonParagraph(lines: piece.texts, english: englishPiece.texts)))
             } else {
                 units.append(.lesson(LessonParagraph(lines: piece.texts, english: englishMatches ? englishPiece?.texts : nil)))
             }

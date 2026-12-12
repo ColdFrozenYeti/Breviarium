@@ -827,7 +827,7 @@ public struct HourAssembler {
                 dname = "Nat"
             } else {
                 dname = Self.tempora(
-                    caller: "Doxology", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: day,
+                    editio: context.editio, caller: "Doxology", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: day,
                     officeTitle: macroContext.winningRank.title
                 )
             }
@@ -3195,7 +3195,7 @@ public struct HourAssembler {
         // narrow condition rather than guessing it might apply more broadly.
         // `checkmtv` tests the version name (`1955|196[03]`), so the Dominican office ("1962")
         // keeps the older text unless its rule says `;mtv` (21 April 2026, *Hódie lætus*).
-        let mtv = context.rite != .dominicanus || macroContext.winningRule.range(of: ";mtv", options: .caseInsensitive) != nil
+        let mtv = (context.rite != .dominicanus && context.editio == .e1962) || macroContext.winningRule.range(of: ";mtv", options: .caseInsensitive) != nil
         let rawHymnusIsRevised = mtv && macroContext.winningRule.range(of: "C[45]", options: .regularExpression) != nil
         // `hymnusmajor`'s own reset-to-plain guard (`specials/hymni.pl:74-81`), confirmed
         // real and ported this session: `checkmtv` matches on the *Rule* field, which can

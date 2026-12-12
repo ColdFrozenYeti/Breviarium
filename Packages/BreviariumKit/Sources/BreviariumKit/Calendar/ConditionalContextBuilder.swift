@@ -137,7 +137,7 @@ public enum ConditionalContextBuilder {
         )
         let die = dayName(
             day: day, month: month, year: year, dayOfWeek: dayOfWeek, isVespersOrCompline: isVespersOrCompline,
-            winningKey: winningKey, temporalKey: temporalKey, officeTitle: officeTitle, rule: rule
+            winningKey: winningKey, temporalKey: temporalKey, officeTitle: officeTitle, rule: rule, rubrica: rubrica
         )
 
         return ConditionalContext(
@@ -176,7 +176,7 @@ public enum ConditionalContextBuilder {
     /// less precisely-scoped string).
     static func dayName(
         day: Int, month: Int, year: Int, dayOfWeek: Int, isVespersOrCompline: Bool,
-        winningKey: String, temporalKey: String, officeTitle: String, rule: String
+        winningKey: String, temporalKey: String, officeTitle: String, rule: String, rubrica: String = ""
     ) -> String {
         if month == 1 && (day == 6 || (day == 5 && isVespersOrCompline)) { return "Epiphaniæ" }
         if month == 1 && (day == 13 || (day == 12 && isVespersOrCompline)) { return "Baptismatis Domini" }
@@ -202,7 +202,12 @@ public enum ConditionalContextBuilder {
         if month == 8 && (day == 6 || (day == 5 && isVespersOrCompline)) { return "transfigurationis" }
         if winningKey.range(of: #"09-15$|09-DT|Quad5-5$"#, options: .regularExpression) != nil { return "septem doloris" }
         if winningKey.contains("12-25") { return "Nativitatis" }
-        if temporalKey.range(of: #"Epi1-[1-6]"#, options: .regularExpression) != nil { return "post Dominicam infra Octavam Epiphaniæ" }
+        // DO tests `$dayname[0]`, which is the week alone ("Epi1"), so this never holds
+        // there; kept for 1962, whose audits pass with it, and dropped for 1954, where it
+        // would omit Matins' "Deinde, clara voce" all that week (15 January 2026).
+        if rubrica != "Divino Afflatu - 1954", temporalKey.range(of: #"Epi1-[1-6]"#, options: .regularExpression) != nil {
+            return "post Dominicam infra Octavam Epiphaniæ"
+        }
         if winningKey.range(of: #"08-20|00-VB"#, options: .regularExpression) != nil { return "Bernardi" }
         if rule.range(of: "3 lectio", options: .caseInsensitive) != nil { return "3 lectionum" }
         return ""

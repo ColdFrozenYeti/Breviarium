@@ -13,7 +13,7 @@ extension HourAssembler {
     /// `horascommon.pl:2288-2343`, `gettempora($caller)`: the season key the psalter files
     /// index by. `officeTitle` is `$dayname[1]` (the winning office's title).
     static func tempora(
-        caller: String, weekName: String, dayOfWeek: Int, day: Int, officeTitle: String, rite: Rite = .romanus, hour: CanonicalHour? = nil
+        editio: Editio = .e1962, caller: String, weekName: String, dayOfWeek: Int, day: Int, officeTitle: String, rite: Rite = .romanus, hour: CanonicalHour? = nil
     ) -> String {
         var name: String
         if weekName.hasPrefix("Adv"), caller != "Doxology", caller != "Nunc dimittis" {
@@ -47,7 +47,8 @@ extension HourAssembler {
         }
         // Under 1960 (`$version =~ /196/`) every caller but the minor psalter and the
         // Nunc dimittis gets the Christmas and Epiphany keys.
-        if caller != "Psalmi minor", caller != "Nunc dimittis" {
+        // Before 1955 only the Doxology and Prime's responsory get them.
+        if editio == .e1962 ? (caller != "Psalmi minor" && caller != "Nunc dimittis") : (caller == "Doxology" || caller == "Prima responsory") {
             if weekName.hasPrefix("Nat") {
                 name = day >= 6 && day < 13 ? "Epi" : "Nat"
             } else if weekName.range(of: "^Epi[01]", options: .regularExpression) != nil, day < 14 {
@@ -200,7 +201,7 @@ extension HourAssembler {
             default: -1
             }
             var name = Self.tempora(
-                caller: "Psalmi minor", weekName: macroContext.weekName, dayOfWeek: dayOfWeek, day: macroContext.officeDay, officeTitle: title
+                editio: context.editio, caller: "Psalmi minor", weekName: macroContext.weekName, dayOfWeek: dayOfWeek, day: macroContext.officeDay, officeTitle: title
             )
             if name == "Adv" {
                 name = macroContext.weekName
@@ -361,7 +362,7 @@ extension HourAssembler {
         let dominicanCompline = hour == .completorium && resolver.context.rite == .dominicanus
         if dominicanCompline {
             let season = Self.tempora(
-                caller: "*", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
+                editio: context.editio, caller: "*", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
                 officeTitle: winner.winningRank.title, rite: .dominicanus, hour: hour
             )
             if ["Quad", "Quad5", "Pasch", "Asc", "Pent"].contains(season) { name += " \(season)" }
@@ -415,7 +416,7 @@ extension HourAssembler {
             seasonName = "Completorium"
         } else {
             seasonName = Self.tempora(
-                caller: "Capitulum minor", weekName: weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
+                editio: context.editio, caller: "Capitulum minor", weekName: weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
                 officeTitle: winner.winningRank.title
             ) + " \(hour.doName)"
         }
@@ -668,7 +669,7 @@ extension HourAssembler {
         // `horas.pl:533-540`: the Dominican antiphon is the season's.
         let dominican = resolver.context.rite == .dominicanus
         let dominicanSeason = dominican ? Self.tempora(
-            caller: "Nunc dimittis", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
+            editio: context.editio, caller: "Nunc dimittis", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
             officeTitle: winner.winningRank.title, rite: .dominicanus, hour: .completorium
         ) : ""
         let location = proprium("Ant 4\(vespera)", flag: false, winner: winner, resolver: resolver, weekName: macroContext.weekName)
@@ -1060,7 +1061,7 @@ extension HourAssembler {
         var units = Self.capitulumUnits(latin: chapter.latin, english: chapter.english, thanks: deoGratias)
 
         var key = Self.tempora(
-            caller: "Prima responsory", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
+            editio: context.editio, caller: "Prima responsory", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
             officeTitle: winner.winningRank.title
         )
         if let match = macroContext.winningRule.firstMatch(of: /(?i)Doxology=(Nat|Epi|Pasch|Asc|Corp|Heart)/)
@@ -1189,7 +1190,7 @@ extension HourAssembler {
     ) -> Section {
         let special = "Psalterium/Special/Prima Special"
         let name = Self.tempora(
-            caller: "Lectio brevis Prima", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
+            editio: context.editio, caller: "Lectio brevis Prima", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
             officeTitle: winner.winningRank.title
         )
         func lines(_ text: String?) -> [String] { text?.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) ?? [] }
@@ -1541,7 +1542,7 @@ extension HourAssembler {
         let title = winner.winningRank.title
         func season(_ caller: String) -> String {
             Self.tempora(
-                caller: caller, weekName: weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay, officeTitle: title,
+                editio: context.editio, caller: caller, weekName: weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay, officeTitle: title,
                 rite: resolver.context.rite, hour: .laudes
             )
         }
@@ -1612,7 +1613,7 @@ extension HourAssembler {
         var location = proprium("Versum 0", flag: true, winner: winner, resolver: resolver, weekName: weekName)
         if location == nil {
             let prefix = Self.tempora(
-                caller: "getfrompsalterium major", weekName: weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
+                editio: context.editio, caller: "getfrompsalterium major", weekName: weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
                 officeTitle: winner.winningRank.title, rite: resolver.context.rite, hour: .laudes
             )
             location = ["0", "1", "3", "2"].lazy.map { (special, "\(prefix) Versum \($0)") }
@@ -1659,7 +1660,7 @@ extension HourAssembler {
         }
         if location == nil {
             let prefix = Self.tempora(
-                caller: "getfrompsalterium major", weekName: weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
+                editio: context.editio, caller: "getfrompsalterium major", weekName: weekName, dayOfWeek: macroContext.dayOfWeek, day: macroContext.officeDay,
                 officeTitle: winner.winningRank.title
             )
             location = ["2", "1", "3"].lazy.map { (special, "\(prefix) Ant \($0)") }.first { resolver.sectionExists(path: $0.0, section: $0.1) }

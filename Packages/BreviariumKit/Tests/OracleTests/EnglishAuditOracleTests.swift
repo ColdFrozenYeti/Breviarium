@@ -25,7 +25,14 @@ func englishComparisonTexts(_ unit: BreviariumKit.Unit) -> [String] {
     case .antiphon(_, let english): return [english].compactMap { $0 }
     case .prose(_, let english): return [english].compactMap { $0 }
     case .psalmTitle(_, let english): return [english].compactMap { $0 }.filter { !$0.isEmpty }
-    case .lesson(let paragraph): return paragraph.english ?? []
+    case .lesson(let paragraph):
+        // A source line that starts in lower case goes on from the one before, as DO prints
+        // it ("…induced him" / "to", the English `Sancti/01-29`'s fourth lesson).
+        var lines: [String] = []
+        for line in paragraph.english ?? [] {
+            if let last = lines.last, line.first?.isLowercase == true { lines[lines.count - 1] = last + " " + line } else { lines.append(line) }
+        }
+        return lines
     case .englishNote: return []
     case .englishPsalm(let verses):
         return verses.map { verse in
