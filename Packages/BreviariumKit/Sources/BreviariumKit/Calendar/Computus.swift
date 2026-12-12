@@ -84,7 +84,10 @@ public enum Computus {
     /// `today`'s own `day`/`month`/`year` are still passed as-is; the shift happens
     /// internally, exactly as `officestring($lang, $winner, $flag)`'s caller never
     /// changes `$day` itself for this).
-    public static func monthday(day: Int, month: Int, year: Int, tomorrow: Bool) -> String? {
+    ///
+    /// `modernStyle`: DO's `$modernstyle` (`($version =~ /196/)+0`, `SetupString.pl:748`),
+    /// true under the 1960 rubrics and false under *Divino Afflatu* 1954.
+    public static func monthday(day: Int, month: Int, year: Int, tomorrow: Bool, modernStyle: Bool = true) -> String? {
         guard month >= 7 else { return nil }
 
         var dayOfYearValue = dayOfYear(day: day, month: month, year: year)
@@ -97,9 +100,11 @@ public enum Computus {
             let weekday = dayOfWeek(day: 1, month: m, year: year)
             // `Date.pm:194`'s `$dofweek >= 4 || ($dofweek and $modernstyle)` reduces to
             // "push to the next Sunday unless the 1st is already one" once modernstyle
-            // (always true here) is fixed: the Sunday on or after the 1st of the month.
+            // is true: the Sunday on or after the 1st of the month.
+            // Without modernstyle the Sunday before the 1st counts unless the 1st is a
+            // Thursday or later.
             var fsdoy = firstOfMonth - weekday
-            if weekday != 0 { fsdoy += 7 }
+            if weekday >= 4 || (weekday != 0 && modernStyle) { fsdoy += 7 }
             firstSundayDayOfYear[m] = fsdoy
 
             if dayOfYearValue >= fsdoy {
@@ -120,7 +125,7 @@ public enum Computus {
 
         // October, 1960 rubrics: the III. week vanishes when its Sunday would fall on
         // the 18th-21st, i.e. when October's own first Sunday falls on the 4th-7th.
-        if litMonth == 10, week >= 2 {
+        if litMonth == 10, modernStyle, week >= 2 {
             let octoberFirstSunday = date(dayOfYear: firstSundayDayOfYear[10]!, year: year)
             if octoberFirstSunday.day >= 4 { week += 1 }
         }
@@ -128,9 +133,9 @@ public enum Computus {
         // November, 1960 rubrics: the II. week vanishes every year -- counted backward
         // from Advent instead of forward from the 1st, unconditionally under
         // modernstyle (`Date.pm:224`'s own `|| $modernstyle`).
-        if litMonth == 11 {
+        if litMonth == 11, week > 0 || modernStyle {
             week = 4 - Int(floor(Double(advent - dayOfYearValue - 1) / 7))
-            if week == 1 { week = 0 }
+            if modernStyle, week == 1 { week = 0 }
         }
 
         var weekday = dayOfWeek(day: day, month: month, year: year)

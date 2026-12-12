@@ -72,6 +72,10 @@ public enum ScriptMacros {
         case "Alleluia": return alleluia(context: context, resolver: resolver)
         case "Gloria": return gloria(context: context, resolver: resolver)
         case "Dominus_vobiscum": return dominusVobiscum(context: context, resolver: resolver)
+        // Prime and Compline after their preces under 1954 (`horasscripts.pl:130-134`); the
+        // assembler swaps in `[Dominus]`'s fifth line when preces were said without a priest.
+        // (1962 keeps the name unresolved: only the Greater Litanies use it, as `Dominus_vobiscum2`.)
+        case "Dominus_vobiscum1" where resolver.context.editio == .e1954: return dominusVobiscum(context: context, resolver: resolver)
         case "Dominus_vobiscum2": return dominusVobiscum2(context: context, resolver: resolver)
         case "Benedicamus_Domino": return benedicamusDomino(context: context, resolver: resolver)
         case "Divinum_auxilium": return divinumAuxilium(resolver: resolver)

@@ -56,8 +56,12 @@ extension HourAssembler {
         var paschal: Bool { weekName.range(of: "Pasc", options: .caseInsensitive) != nil }
     }
 
-    /// `gettype1960` (`specmatins.pl:1455-1487`) for `Rubrics 1960`.
-    static func matinsLessonType(dayname1: String, rank: Double, office: String, rule: String, rite: Rite = .romanus) -> MatinsLessonType {
+    /// `gettype1960` (`specmatins.pl:1455-1487`) for `Rubrics 1960`; the default for
+    /// every other version (`:1458`), so under 1954 the office's own rule decides.
+    static func matinsLessonType(
+        dayname1: String, rank: Double, office: String, rule: String, rite: Rite = .romanus, editio: Editio = .e1962
+    ) -> MatinsLessonType {
+        if editio.effective(for: rite) == .e1954 { return .defaultType }
         func has(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
         var type = MatinsLessonType.defaultType
         // The Office of the Dead said as a votive keeps the default: three nocturns.
@@ -90,7 +94,7 @@ extension HourAssembler {
                 scriptura = path
             } else if context.rite == .dominicanus, (office.contains("C10") && resolver.sectionExists(path: path, section: "Lectio1"))
                 || (Self.participatesInMonthdayMerge(office: path)
-                    && Computus.monthday(day: day, month: month, year: year, tomorrow: false).map {
+                    && Computus.monthday(day: day, month: month, year: year, tomorrow: false, modernStyle: context.editio == .e1962).map {
                         resolver.sectionExists(path: context.rite.adjusted("Tempora/\($0)", latin: corpus), section: "Lectio1")
                     } == true)
             {
@@ -111,7 +115,7 @@ extension HourAssembler {
             winner: winner, rule: rule, rank: rank, dayname1: dayname1, weekName: macroContext.weekName,
             seasonWeekName: macroContext.seasonWeekName.isEmpty ? macroContext.weekName : macroContext.seasonWeekName,
             dayOfWeek: macroContext.dayOfWeek, day: day, month: month, year: year, scriptura: scriptura,
-            lessonType: Self.matinsLessonType(dayname1: dayname1, rank: rank, office: office, rule: rule, rite: context.rite),
+            lessonType: Self.matinsLessonType(dayname1: dayname1, rank: rank, office: office, rule: rule, rite: context.rite, editio: context.editio),
             commune: commune, communeIsEx: reference.lowercased().hasPrefix("ex") || (office.hasPrefix("Commune") && office.contains("/C10")),
             communeRule: commune.map { resolver.resolve(path: $0, section: "Rule") } ?? "",
             scriptureTransfer: calendar.scriptureTransfer(day: day, month: month, year: year),
@@ -140,7 +144,9 @@ extension HourAssembler {
         let name = season.isEmpty ? "Invit" : "Invit \(season)"
         var index = name == "Invit" ? matins.dayOfWeek : 0
         if index == 0, name == "Invit" {
-            let monthday = Computus.monthday(day: matins.day, month: matins.month, year: matins.year, tomorrow: false) ?? ""
+            let monthday = Computus.monthday(
+                day: matins.day, month: matins.month, year: matins.year, tomorrow: false, modernStyle: context.editio == .e1962
+            ) ?? ""
             if matins.month < 4 || monthday.range(of: #"^1[0-9][0-9]\-"#, options: .regularExpression) != nil { index = 7 }
         }
         let proper = proprium("Invit", flag: true, winner: matins.winner, resolver: resolver, weekName: matins.weekName)
@@ -319,13 +325,19 @@ extension HourAssembler {
             let dominican = resolver.context.rite == .dominicanus
             if dominican, section.range(of: "^Day[1-6] Hymnus$", options: .regularExpression) != nil { section = "Day0 Hymnus" }
             if section == "Day0 Hymnus", !dominican {
-                let monthday = Computus.monthday(day: matins.day, month: matins.month, year: matins.year, tomorrow: false) ?? ""
+                let monthday = Computus.monthday(
+                day: matins.day, month: matins.month, year: matins.year, tomorrow: false, modernStyle: context.editio == .e1962
+            ) ?? ""
                 if matins.month < 4 || monthday.range(of: #"^1[0-9][0-9]\-"#, options: .regularExpression) != nil { section += "1" }
             }
             location = (special, section)
         }
         guard let location, resolver.sectionExists(path: location.path, section: location.section) else { return nil }
-        let texts = bothTexts(path: location.path, section: location.section, resolver: resolver, englishResolver: englishResolver)
+        var texts = bothTexts(path: location.path, section: location.section, resolver: resolver, englishResolver: englishResolver)
+        texts.latin = withDoxology(texts.latin, office: matins.office, rule: matins.rule, macroContext: macroContext, resolver: resolver)
+        if let englishResolver {
+            texts.english = texts.english.map { withDoxology($0, office: matins.office, rule: matins.rule, macroContext: macroContext, resolver: englishResolver) }
+        }
         func stanzas(_ text: String) -> [String] { Self.hymnStanzas(text.replacingOccurrences(of: #"\*\s*"#, with: "", options: .regularExpression)) }
         return Section(kind: .hymnus, units: hymnUnits(
             latin: stanzas(texts.latin), english: texts.english.map(stanzas), path: location.path, section: location.section,
@@ -636,6 +648,7 @@ extension HourAssembler {
             return (antiphon, list)
         }
         var units: [Unit] = []
+        let doubled = antiphonsDoubled(hour: .matutinum, winner: matins.winner, rule: matins.rule)
         var open: (latin: String, english: String?)?
         for index in psalmIndices where index < latin.count {
             let latinEntry = entry(latin[index], english: false)
@@ -647,7 +660,10 @@ extension HourAssembler {
                 open = nil
             } else if !latinEntry.antiphon.isEmpty {
                 if let open { units.append(.antiphon(Self.closingAntiphon(open.latin), english: open.english.map(Self.closingAntiphon))) }
-                units.append(.antiphon(latinEntry.antiphon, english: englishAntiphon))
+                units.append(.antiphon(
+                    doubled ? latinEntry.antiphon : Self.antiphonIncipit(latinEntry.antiphon),
+                    english: doubled ? englishAntiphon : englishAntiphon.map(Self.antiphonIncipit)
+                ))
                 open = (latinEntry.antiphon, englishAntiphon)
             }
             for (offset, psalm) in latinEntry.psalms.enumerated() {
@@ -667,14 +683,16 @@ extension HourAssembler {
                     psalmContent = Array(psalmContent.dropLast(gloria.count))
                 }
                 if offset == 0, !latinEntry.antiphon.isEmpty {
+                    let openingLatin = doubled ? latinEntry.antiphon : Self.antiphonIncipit(latinEntry.antiphon)
+                    let openingEnglish = doubled ? englishAntiphon : englishAntiphon.map(Self.antiphonIncipit)
                     let (tagged, latinMatched, englishMatched) = Self.applyingAntiphonDagger(
-                        antiphon: latinEntry.antiphon, englishAntiphon: englishAntiphon, psalmContent: psalmContent
+                        antiphon: openingLatin, englishAntiphon: openingEnglish, psalmContent: psalmContent
                     )
                     psalmContent = tagged
                     if latinMatched || englishMatched {
                         units[units.count - 1] = .antiphon(
-                            latinMatched ? "\(latinEntry.antiphon) ‡" : latinEntry.antiphon,
-                            english: englishMatched ? englishAntiphon.map { "\($0) ‡" } : englishAntiphon
+                            latinMatched ? "\(openingLatin) ‡" : openingLatin,
+                            english: englishMatched ? openingEnglish.map { "\($0) ‡" } : openingEnglish
                         )
                     }
                 }
@@ -740,7 +758,10 @@ extension HourAssembler {
             if !limit {
                 let jube = expanded(["$Jube domne"], resolver).map(DOMarkers.stripLineLabel).filter { !$0.isEmpty }
                 let jubeEnglish = englishResolver.map { expanded(["$Jube domne"], $0).map(DOMarkers.stripLineLabel).filter { !$0.isEmpty } }
-                if let first = jube.first { units.append(.prose(first, english: jubeEnglish?.first)) }
+                // Under 1954 the macro opens with the rubric `$rubrica Jube` ("Extra Chorum…",
+                // `Prayers.txt` `[Jube domne]`), which DO's English doesn't have.
+                if jube.count > 1 { units.append(contentsOf: Self.unitsFromLines(Array(jube.dropLast()))) }
+                if let last = jube.last { units.append(.prose(last, english: jubeEnglish?.last)) }
                 if i < latinBlessings.count {
                     units.append(.versicleResponse(
                         versicle: latinBlessings[i], response: amen(resolver),
@@ -1453,7 +1474,9 @@ extension HourAssembler {
     /// Scripture of those weeks. The monthday file's section wins when it has one.
     func monthdayMerged(_ path: String, section: String, matins: MatinsDay, resolver: SectionResolver) -> String {
         guard Self.participatesInMonthdayMerge(office: path),
-            let key = Computus.monthday(day: matins.day, month: matins.month, year: matins.year, tomorrow: false)
+            let key = Computus.monthday(
+                day: matins.day, month: matins.month, year: matins.year, tomorrow: false, modernStyle: context.editio == .e1962
+            )
         else { return path }
         let monthdayPath = resolver.context.rite.adjusted("Tempora/\(key)", latin: resolver.corpus)
         return resolver.sectionExists(path: monthdayPath, section: section) ? monthdayPath : path

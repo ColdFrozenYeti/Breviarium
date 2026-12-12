@@ -63,7 +63,7 @@ private nonisolated(unsafe) let englishChrome: [Regex<AnyRegexOutput>] = [
     try! Regex(#"[℣℟]\."#),
     try! Regex(#"\bAnt\."#),
     try! Regex(#"‡"#),
-    try! Regex(#"^\s*(Start|Psalms|Chapter Hymn Verse|Canticle: Magnificat|Weekday Intercessions|Prayer|Conclusion)\b"#),
+    try! Regex(#"^\s*(Start|Psalms|Chapter Hymn Verse|Canticle: Magnificat|Sunday and Weekday Intercessions|Sunday Intercessions|Weekday Intercessions|Prayer|Conclusion)\b"#),
     try! Regex(#"^\s*Hymn\b"#),    // the hymn label, left at the start once the heading is gone
     try! Regex(#"^\s*Verse \(taking the place of the Chapter\)"#),    // DO's group heading in the Easter Octave
     try! Regex(#"Canticle of the Blessed Virgin Luke\s*-?\d*"#),
@@ -118,7 +118,7 @@ private nonisolated(unsafe) let latinChrome: [Regex<AnyRegexOutput>] = [
     try! Regex(#"[℣℟]\."#),
     try! Regex(#"\bAnt\."#),
     try! Regex(#"‡"#),
-    try! Regex(#"^\s*(Incipit|Psalmi|Capitulum Hymnus Versus|Canticum: Magnificat|Preces Feriales|Oratio|Conclusio)\b"#),
+    try! Regex(#"^\s*(Incipit|Psalmi|Capitulum Hymnus Versus|Canticum: Magnificat|Preces Dominicales et Feriales|Preces Dominicales|Preces Feriales|Oratio|Conclusio)\b"#),
     try! Regex(#"Canticum B\. Mariæ Virginis Luc\.\s*-?\d*"#),
     try! Regex(#"^\s*Hymnus\b"#),
     try! Regex(#"^\s*Responsorium\b"#),
@@ -224,7 +224,10 @@ func englishAudit(hour: Hour, rows: [BilingualRow]) -> EnglishAuditResult {
         .compactMap { leftovers(cells: [collapsedWhitespace(LatinOrthography.normalize($0))], ours: oursNormalized, chrome: englishChrome).first }
     // The first row is the day title above DO's table: the app's title block, checked
     // elsewhere, so the Latin coverage starts at the table.
-    result.uncoveredLatin = leftovers(cells: Array(latinRows.dropFirst()), ours: oursLatin, chrome: latinChrome)
+    // Ours normalised as DO's cells are: a dagger the antiphon's incipit sets after a comma
+    // (1954, "Afférte Dómino, ‡ fílii Dei: *") is moved by the normalisation's flexa rule.
+    let oursLatinNormalized = oursLatin + oursLatin.map { collapsedWhitespace(LatinOrthography.normalize($0)) }
+    result.uncoveredLatin = leftovers(cells: Array(latinRows.dropFirst()), ours: oursLatinNormalized, chrome: latinChrome)
     return result
 }
 

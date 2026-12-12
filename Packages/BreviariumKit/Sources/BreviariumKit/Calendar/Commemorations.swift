@@ -353,10 +353,11 @@ public struct Commemorations {
             return []
         }
 
+        let divinoAfflatu = context.editio == .e1954
         let temporalPath = Occurrence.temporalPath(day: day, month: month, year: year, calendar: calendar, corpus: corpus, context: context)
         let temporalRank = OfficeRank(rankFieldValue: resolver.resolveRank(path: temporalPath))
         if temporalPath != winnerPath, let temporalRank,
-            !isTemporaDiscardedBySanctoral1960(day: day, month: month, year: year, temporalRank: temporalRank, winnerPath: winnerPath),
+            divinoAfflatu || !isTemporaDiscardedBySanctoral1960(day: day, month: month, year: year, temporalRank: temporalRank, winnerPath: winnerPath),
             ind != 2 || isTemporaCommemoratedUnderSaint(temporalRank: temporalRank, winnerPath: winnerPath, resolver: resolver)
         {
             results.append(Commemoration(path: temporalPath, rank: temporalRank, ind: ind))
@@ -384,12 +385,24 @@ public struct Commemorations {
             // `horascommon.pl:379`, `$version =~ /1960/`: not the Order's "… - 1962", which
             // keeps a Simplex on a II. classis Sunday (22 August 2027, Ss. Timothy and
             // companions).
-            if isSunday, context.rite != .dominicanus, let temporalRank,
+            if isSunday, context.rite != .dominicanus, !divinoAfflatu, let temporalRank,
                 Self.isDiscardedOnSunday(candidateRank: rank.numericPrecedence, temporalRank: temporalRank.numericPrecedence)
             {
                 continue
             }
-            if ind == 2 {
+            if divinoAfflatu {
+                // `horascommon.pl:364-372` before 1955: a temporal office of rank 7 leaves
+                // no saint below I. classis, and one of rank 6 that isn't a Sunday, feria
+                // or octave day no Simplex; `climit1960` doesn't apply. A Simplex has no
+                // second Vespers (`:338`).
+                if let temporalRank {
+                    let t = temporalRank.numericPrecedence, s = rank.numericPrecedence
+                    if t >= 7, s < 6 { continue }
+                    let tLine = "\(temporalRank.title);;\(temporalRank.degreeLabel)"
+                    if !matches(tLine, "Dominica(?!.*Trinitatis)|Feria|Sabbato|In Octava"), t >= 6, s < 2.1 { continue }
+                }
+                if ind != 2, rank.numericPrecedence < 2 { continue }
+            } else if ind == 2 {
                 // `horascommon.pl:365`: under 1960 a I. classis temporal office leaves no
                 // saint below it (the Easter and Pentecost octaves: St George, 23 April).
                 if let temporalRank, temporalRank.numericPrecedence >= 6, rank.numericPrecedence < 6 { continue }
@@ -432,13 +445,13 @@ public struct Commemorations {
             // Festum Domini would commemorate another, or for 28 June on a Sunday.
             // The first two are `$version =~ /1960/`, not the Order's "… - 1962" (St Hyginus
             // under the Holy Family, 11 January 2026); the third is `/196/`.
-            let roman1960 = context.rite != .dominicanus
+            let roman1960 = context.rite != .dominicanus && !divinoAfflatu
             let winnerRule = resolver.resolve(path: winnerPath, section: "Rule")
             if roman1960, isSunday, winnerRule.range(of: "No Sunday commemoratio", options: .caseInsensitive) != nil { return [] }
             if let first = results.first {
                 let firstRule = resolver.sectionExists(path: first.path, section: "Rule") ? resolver.resolve(path: first.path, section: "Rule") : ""
                 if roman1960, matches(winnerRule, "Festum Domini"), matches(firstRule, "Festum Domini") { return [] }
-                if isSunday, first.path.range(of: "06-28r?$", options: .regularExpression) != nil { return [] }
+                if isSunday, !divinoAfflatu, first.path.range(of: "06-28r?$", options: .regularExpression) != nil { return [] }
             }
         }
         return results

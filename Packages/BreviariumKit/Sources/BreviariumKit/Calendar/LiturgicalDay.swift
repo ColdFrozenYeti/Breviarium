@@ -57,7 +57,8 @@ public struct LiturgicalCalendarEngine {
         guard let result = concurrence.resolve(day: day, month: month, year: year) else { return nil }
         let office = result.vespersOffice
         let suffix = HourAssembler.monthdayTitleSuffix(
-            office: office.winningPath, day: day, month: month, year: year, tomorrow: result.isFirstVespersOfTomorrow
+            office: office.winningPath, day: day, month: month, year: year, tomorrow: result.isFirstVespersOfTomorrow,
+            modernStyle: context.editio == .e1962
         )
         return Self.liturgicalDay(day: day, month: month, year: year, occurrence: office, titleSuffix: suffix)
     }
@@ -89,7 +90,9 @@ public struct LiturgicalCalendarEngine {
         if hour.followsConcurrence { return vespersDay(day: day, month: month, year: year) }
         let occurrenceEngine = Occurrence(corpus: corpus, context: context, calendar: sanctoralCalendar)
         guard let occurrence = occurrenceEngine.resolve(day: day, month: month, year: year) else { return nil }
-        let suffix = HourAssembler.monthdayTitleSuffix(office: occurrence.winningPath, day: day, month: month, year: year, tomorrow: false)
+        let suffix = HourAssembler.monthdayTitleSuffix(office: occurrence.winningPath, day: day, month: month, year: year, tomorrow: false,
+            modernStyle: context.editio == .e1962
+        )
         var result = Self.liturgicalDay(day: day, month: month, year: year, occurrence: occurrence, titleSuffix: suffix)
         result.titleBlock.commemorationLine = headLine(for: hour, day: day, month: month, year: year)
         return result

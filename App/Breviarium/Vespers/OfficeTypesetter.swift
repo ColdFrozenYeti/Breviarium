@@ -293,6 +293,8 @@ struct OfficeTypesetter {
         case .epistolella: "EPISTOLELLA"
         case .responsoriumBreve: "RESPONSORIUM BREVE"
         case .confessio: "CONFESSIO"
+        case .precesDominicales: "PRECES DOMINICALES"
+        case .suffragium: "SUFFRAGIUM"
         }
     }
 

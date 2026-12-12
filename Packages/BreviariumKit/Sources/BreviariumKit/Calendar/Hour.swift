@@ -117,6 +117,9 @@ public struct Section: Equatable, Sendable {
         // Beta 6, Ambrosian Compline: its short reading (the source's own name), short
         // responsory, and the choir's closing Confiteor.
         case epistolella, responsoriumBreve, confessio
+        // 2.0 Beta 1, the 1954 office: Prime's and Compline's *Preces dominicales*, and the
+        // suffrage of the saints at Lauds and Vespers.
+        case precesDominicales, suffragium
     }
 
     public var kind: Kind
