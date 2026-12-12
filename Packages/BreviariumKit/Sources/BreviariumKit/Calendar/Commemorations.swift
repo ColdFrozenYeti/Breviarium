@@ -605,7 +605,9 @@ public struct Commemorations {
         else { return nil }
         let resolver = SectionResolver(corpus: corpus, context: context)
         guard let first = runnersUp(day: day, month: month, year: year, winnerPath: winner.winningPath, ind: 2).first else { return nil }
-        guard first.path.hasPrefix("Sancti") else { return first }
+        // `climit1960` is 1960's; before 1955 `$commemoratio` is the first office
+        // commemorated (St Lucy's *Doxology=Nat* on Advent's third Sunday, 13 December 2026).
+        guard first.path.hasPrefix("Sancti"), context.editio != .e1954 else { return first }
         return Self.climit1960(candidatePath: first.path, candidateRank: first.rank.numericPrecedence, winnerPath: winner.winningPath, resolver: resolver) == 1
             ? first : nil
     }

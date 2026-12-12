@@ -235,6 +235,27 @@ public struct HourAssembler {
         // (the Triduum's Compline, All Souls' little hours).
         // At Vespers (`$vespera`'s index) before 1955 only: Holy Saturday's short Vespers,
         // Easter's `[Special Vespera 1]` (4 April 2026).
+        // Before 1955 All Souls' takes Compline from All Saints' when it falls on the Monday
+        // (`horascommon.pl:297-305`, the Office of the Dead "from 1911 to 1959"): Sunday 1
+        // November 2026 ends with its *Special Completorium*.
+        if context.editio == .e1954, hour == .completorium, officium == .diei, context.rite == .romanus {
+            let tomorrow = Computus.addDays(1, day: day, month: month, year: year)
+            let allSouls = "Sancti/11-02"
+            if tomorrow.month == 11, tomorrow.day == 2, Computus.dayOfWeek(day: tomorrow.day, month: tomorrow.month, year: tomorrow.year) == 1,
+                resolver.sectionExists(path: allSouls, section: "Special Completorium"),
+                let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: allSouls))
+            {
+                // Its own rule ("Requiem gloria") governs the hour.
+                var souls = macroContext
+                souls.winningRank = rank
+                souls.winningRule = resolver.resolve(path: allSouls, section: "Rule")
+                return assembleSpecialHour(
+                    path: allSouls, section: "Special Completorium",
+                    resolver: SectionResolver(corpus: corpus, context: contentContext, macroContext: souls), macroContext: souls,
+                    englishResolver: englishCorpus.map { SectionResolver(corpus: $0, context: contentContext, macroContext: souls, isEnglish: true) }
+                )
+            }
+        }
         if hour != .vesperae || context.editio == .e1954 {
             let specialSection = "Special \(hour.doName)" + (hour == .laudes ? " 2" : hour == .vesperae ? (result.isFirstVespersOfTomorrow ? " 1" : " 3") : "")
             if resolver.sectionExists(path: winner.winningPath, section: specialSection) {
@@ -293,7 +314,15 @@ public struct HourAssembler {
                         englishLines?.replaceSubrange(englishIndex...englishIndex, with: versum.english ?? versum.latin)
                     }
                 }
-                sections.append(Section(kind: .introductio, units: Self.unitsFromLines(latinLines, english: englishLines)))
+                var units = Self.unitsFromLines(latinLines, english: englishLines)
+                // Before 1955 the Latin can carry a rubric the English hasn't (Compline's
+                // *Iube, domne*, `(rubrica divino)$rubrica Jube`): pair what matches.
+                if context.editio == .e1954, let englishLines,
+                    Self.unitsFromLines(latinLines).count != Self.unitsFromLines(englishLines).count
+                {
+                    units = Self.kindAlignedMerge(Self.unitsFromLines(latinLines), Self.unitsFromLines(englishLines))
+                }
+                sections.append(Section(kind: .introductio, units: units))
             case "Psalmi" where hour == .laudes:
                 sections.append(assembleLaudsPsalmodia(winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver))
             case "Capitulum Hymnus Versus" where hour == .laudes:
@@ -898,7 +927,21 @@ public struct HourAssembler {
             let day = macroContext.officeDay, month = macroContext.officeMonth
             // DO's `$commemoratio`: the first office commemorated today, unless the caller names one.
             var commemoratioRule = commemoratioRule
-            if commemoratioRule.isEmpty, macroContext.year > 0,
+            // At Compline before 1955, `$commemoratio` is the evening's: the concurrent office,
+            // else today's first commemoration (the Sacred Heart's octave under St Ephrem, 17
+            // June 2026: *Qui Corde fundis grátiam*).
+            if commemoratioRule.isEmpty, context.editio == .e1954, macroContext.hour == .completorium, macroContext.year > 0 {
+                let vespers = Commemorations(corpus: corpus, context: context, calendar: calendar)
+                    .divinoAfflatuVespers(day: macroContext.day, month: macroContext.month, year: macroContext.year)
+                // DO reads `$commemoratio{Rule}` from the Latin file in both columns: the
+                // English C10 has no *Doxology=Nat* (10 July 2026, before Our Lady's Saturday).
+                let latin = SectionResolver(corpus: corpus, context: resolver.context)
+                if let c = vespers?.concurrent ?? vespers?.commemorations.first(where: { $0.winnersSection == nil && $0.ind == 3 }),
+                    latin.sectionExists(path: c.path, section: "Rule")
+                {
+                    commemoratioRule = latin.resolve(path: c.path, section: "Rule")
+                }
+            } else if commemoratioRule.isEmpty, macroContext.year > 0,
                 let first = Commemorations(corpus: corpus, context: context, calendar: calendar)
                     .laudsCommemorations(day: macroContext.day, month: macroContext.month, year: macroContext.year).first,
                 resolver.sectionExists(path: first.path, section: "Rule")
@@ -4397,13 +4440,39 @@ public struct HourAssembler {
         )
         if !feriales {
             let engine = Commemorations(corpus: corpus, context: context, calendar: calendar)
-            let commemorated = macroContext.hour == .completorium
-                ? engine.resolve(day: day, month: month, year: year) : engine.laudsCommemorations(day: day, month: month, year: year)
+            // A feria that isn't privileged is not commemorated, so not counted (`getcommemoratio`;
+            // Our Lady on Saturday, 20 June 2026, over the Saturday "post Octavam Pentecostes").
+            // At Compline `preces.pl:43-58` reads `$commemoratio` (the concurrent office, else
+            // today's first commemoration) and today's `@commemoentries`, not tomorrow's: a
+            // double commemorated at a Sunday's first Vespers doesn't stop them (St Aloysius,
+            // 20 June 2026).
+            let complineEntries: [Commemoration]? = macroContext.hour == .completorium
+                ? engine.divinoAfflatuVespers(day: day, month: month, year: year).map { vespers in
+                    let today = vespers.commemorations.filter { $0.winnersSection == nil && $0.ind == 3 && !$0.path.hasPrefix("Tempora") }
+                    guard let commemoratio = vespers.concurrent ?? vespers.commemorations.first(where: { $0.winnersSection == nil && $0.ind == 3 }) else { return [] }
+                    return [commemoratio] + today
+                }
+                : nil
+            let commemorated = (complineEntries ?? engine.laudsCommemorations(day: day, month: month, year: year))
+                .filter { c in
+                    !(c.rank.numericPrecedence < 2.1 && c.rank.numericPrecedence != 1.15
+                        && c.rank.degreeLabel.range(of: "Feria", options: .caseInsensitive) != nil)
+                }
             func octave(_ rank: OfficeRank) -> Bool { "\(rank.title);;\(rank.degreeLabel)".range(of: "Octav", options: .caseInsensitive) != nil }
-            guard !commemorated.contains(where: { $0.rank.numericPrecedence >= 3 || octave($0.rank) }) else { return nil }
+            // `checkcommemoratio`: an office's own first `[Commemoratio…]` naming an octave
+            // counts too (the Sunday commemorating St Joseph's octave, 26 April 2026).
+            func commemoratesOctave(_ path: String) -> Bool {
+                guard let section = ["Commemoratio", "Commemoratio 1", "Commemoratio 2", "Commemoratio 3"]
+                    .first(where: { resolver.sectionExists(path: path, section: $0) })
+                else { return false }
+                return resolver.unresolvedBody(path: path, section: section)?.joined(separator: "\n")
+                    .range(of: "octav", options: .caseInsensitive) != nil
+            }
+            guard !commemorated.contains(where: { $0.rank.numericPrecedence >= 3 || octave($0.rank) || commemoratesOctave($0.path) }) else { return nil }
             let own = "\(winner.winningRank.title);;\(winner.winningRank.degreeLabel)"
             guard own.range(of: "octav", options: .caseInsensitive) == nil || own.range(of: "post octav", options: .caseInsensitive) != nil
             else { return nil }
+            guard !commemoratesOctave(winner.winningPath) else { return nil }
         }
         let location = macroContext.hour == .completorium
             ? ("Psalterium/Special/Minor Special", "Preces Dominicales")
@@ -4428,6 +4497,23 @@ public struct HourAssembler {
     /// pairing it isn't sure of.
     /// Pairs two columns read apart, unit by unit while their kinds agree; a Latin
     /// *Orémus.* the English doesn't have stands alone.
+    /// Pairs each Latin unit with the next English unit of the same kind, leaving a
+    /// Latin unit with no counterpart (a rubric only the Latin has) without English.
+    static func kindAlignedMerge(_ latinUnits: [Unit], _ englishUnits: [Unit]) -> [Unit] {
+        func kind(_ unit: Unit) -> String { String(String(describing: unit).prefix { $0 != "(" }) }
+        var result: [Unit] = []
+        var j = 0
+        for latin in latinUnits {
+            if j < englishUnits.count, kind(latin) == kind(englishUnits[j]) {
+                result.append(mergeEnglish([latin], [englishUnits[j]])[0])
+                j += 1
+            } else {
+                result.append(latin)
+            }
+        }
+        return result
+    }
+
     static func alignedMerge(_ latinUnits: [Unit], _ englishUnits: [Unit]) -> [Unit] {
         var result: [Unit] = []
         var j = 0

@@ -87,6 +87,19 @@ public struct LiturgicalCalendarEngine {
     }
 
     public func day(for hour: CanonicalHour, day: Int, month: Int, year: Int) -> LiturgicalDay? {
+        // Before 1955 Compline on 1 November is All Souls' when it falls on the Monday
+        // (`horascommon.pl:297-305`; `HourAssembler` gives its *Special Completorium*).
+        if hour == .completorium, context.editio == .e1954, context.rite == .romanus {
+            let tomorrow = Computus.addDays(1, day: day, month: month, year: year)
+            let resolver = SectionResolver(corpus: corpus, context: context)
+            if tomorrow.month == 11, tomorrow.day == 2,
+                Computus.dayOfWeek(day: tomorrow.day, month: tomorrow.month, year: tomorrow.year) == 1,
+                let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: "Sancti/11-02"))
+            {
+                let souls = OccurrenceResult(sanctoralWins: true, winningPath: "Sancti/11-02", winningRank: rank, isSunday: false)
+                return Self.liturgicalDay(day: day, month: month, year: year, occurrence: souls, titleSuffix: "")
+            }
+        }
         if hour.followsConcurrence { return vespersDay(day: day, month: month, year: year) }
         let occurrenceEngine = Occurrence(corpus: corpus, context: context, calendar: sanctoralCalendar)
         guard let occurrence = occurrenceEngine.resolve(day: day, month: month, year: year) else { return nil }
