@@ -198,6 +198,22 @@ Roman layout under `op/`. None empty.
 347 MB in all, 313 archives, the largest under 50 MB. DO renders the Office of the Dead
 under the Dominican version from the Roman `Commune/C9` (`docs/rubrics-op1962.md` §5).
 
+### 2.0 Beta 1 sets: the 1954 office (`da1954/`)
+
+Generated 2026-12-12 by `scripts/da1954/generate-all.sh`, which calls the same script with
+`da1954` as the sixth argument (passed on as `version=Divino Afflatu - 1954`), against the
+pinned commit above. The layout is the Dominican sets' under `da1954/`. None empty.
+
+| Set | Path | Content | Size |
+|---|---|---|---|
+| Hours | `da1954/hours/<Hour>/<year>.tar.gz`, 2025-2040, all eight hours | Vulgate Latin + English, priest off, rows | 244 MB |
+| Hours, Pius XII | `da1954/hours-bea/<Hour>/<year>.tar.gz`, 2025-2040 | Pius XII Latin, priest off, flat | 107 MB |
+| Hold-outs | `da1954/holdout/2044-<Hour>.tar.gz`, `2044-C12-<Hour>`, `2044-C9-<Hour>` | Vulgate Latin + English, priest off and on, rows | 41 MB |
+| Little Office | `da1954/votives/C12/<Hour>/<year>.tar.gz`, 2026-2027; Office of the Dead `da1954/votives/C9/<Hour>/2026.tar.gz` | Vulgate Latin + English, priest off, rows | 9.8 MB |
+| The same, Pius XII | `da1954/votives-bea/...` | Pius XII Latin, priest off, flat | 1.6 MB |
+
+402 MB in all, 313 archives, the largest under 50 MB.
+
 ### Beta 3 additions to the bundled data
 
 - **`Tabulae/Stransfer/*.txt`**, the Scripture (initia) transfer tables that DO's
