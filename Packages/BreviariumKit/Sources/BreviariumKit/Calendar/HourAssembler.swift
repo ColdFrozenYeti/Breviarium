@@ -346,7 +346,12 @@ public struct HourAssembler {
                 // priority via `oratioLocation` -- see its own doc comment for the exact
                 // office-then-Commune order (not a simple indexed-then-plain fallback).
                 let ind = hour == .vesperae ? (macroContext.isFirstVespers ? 1 : 3) : 2
-                let oratioOffice = oratioDominicaOffice(rule: macroContext.winningRule, weekName: macroContext.weekName)
+                // `orationes.pl:56`: before 1955 an Ember day's Vespers has the Sunday's
+                // collect (Ember Friday of Advent, *Aurem tuam*, 18 December 2026).
+                let emberVespers = context.editio == .e1954 && hour == .vesperae
+                    && winner.winningRank.title.range(of: "Quattuor", options: .caseInsensitive) != nil
+                    && !macroContext.weekName.hasPrefix("Pasc7")
+                let oratioOffice = (oratioDominicaOffice(rule: macroContext.winningRule + (emberVespers ? "\nOratio Dominica" : ""), weekName: macroContext.weekName))
                     .map { context.rite.adjusted($0, latin: corpus) } ?? winner.winningPath
                 // `orationes.pl:70-71`: at Matins the office's own `[Oratio Matutinum]` first
                 // (the Triduum's collect, without the Lauds preamble).
@@ -678,7 +683,29 @@ public struct HourAssembler {
             }
             prelude = Self.unitsFromLines(lines, english: englishLines)
         }
+        // `Septuagesima_vesp` (`horas.pl:216-221`) spares the alleluia only on Saturday
+        // evening; a feast's first Vespers on another day of Septuagesima week has none
+        // (`webdia.pl:684`, over the whole page): the Purification on Sunday 1 February 2026.
+        if context.editio == .e1954, hour == .vesperae, macroContext.isFirstVespers, weekName == "Quadp1", macroContext.dayOfWeek != 6 {
+            sections = sections.map { Section(kind: $0.kind, units: $0.units.map(Self.strippingAlleluia)) }
+        }
         return Hour(sections: sections, prelude: prelude)
+    }
+
+    /// `suppress_alleluia` (`LanguageTextTools.pm:39-50`) on one unit, both languages.
+    static func strippingAlleluia(_ unit: Unit) -> Unit {
+        func strip(_ text: String) -> String {
+            text.replacingOccurrences(of: #"[,.]?\s*all[ae]l[uú][ij]a"#, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+        func strip(_ text: String?) -> String? { text.map { strip($0) } }
+        switch unit {
+        case .antiphon(let latin, let english): return .antiphon(strip(latin), english: strip(english))
+        case .prose(let latin, let english): return .prose(strip(latin), english: strip(english))
+        case .versicleResponse(let v, let r, let ve, let re): return .versicleResponse(versicle: strip(v), response: strip(r), versicleEnglish: strip(ve), responseEnglish: strip(re))
+        case .verse(let reference, let a, let b, let ae, let be):
+            return .verse(reference: reference, firstHalf: strip(a), secondHalf: strip(b), firstHalfEnglish: strip(ae), secondHalfEnglish: strip(be))
+        default: return unit
+        }
     }
 
     // MARK: - Skeleton grouping
