@@ -77,7 +77,10 @@ struct DayHourAuditReport {
             let lines = problems.sorted { $0.value.count > $1.value.count }.prefix(25).map { text, dates in
                 "  \(dates.count)x, e.g. \(dates.first!): \(text)"
             }
-            return "-- \(name): \(problems.count) distinct, on \(dates.count) date(s) --\n" + lines.joined(separator: "\n")
+            // `BREVIARIUM_AUDIT_LIST_DATES=1` names every date, not only an example.
+            let all = ProcessInfo.processInfo.environment["BREVIARIUM_AUDIT_LIST_DATES"] == "1"
+                ? "\n  dates: " + dates.sorted().joined(separator: " ") : ""
+            return "-- \(name): \(problems.count) distinct, on \(dates.count) date(s) --\n" + lines.joined(separator: "\n") + all
         }
         return [
             failedToAssemble.isEmpty ? "" : "-- not assembled: \(failedToAssemble.count), e.g. \(failedToAssemble.prefix(5))",

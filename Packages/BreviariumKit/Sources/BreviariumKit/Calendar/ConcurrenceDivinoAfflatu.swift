@@ -1,0 +1,305 @@
+import Foundation
+
+/// The evening's Vespers before 1955 (`Divino Afflatu - 1954`): a port of DO's
+/// `concurrence()` (`horascommon.pl:842-1478`) for that version, with the order of the
+/// commemorations from `orationes.pl:256-600`. The 1960 path (`Concurrence`,
+/// `Commemorations.resolve`) is untouched; this one is used only when
+/// `context.editio == .e1954` (`docs/rubrics-da1954.md` §5.2).
+public struct DivinoAfflatuVespers: Sendable {
+    /// The office whose Vespers is said: tomorrow's (first Vespers) or today's.
+    public var office: OccurrenceResult
+    public var isFirstVespers: Bool
+    /// *A capitulo de sequenti*: today's office, whose antiphons and psalms are said
+    /// before tomorrow's chapter (`$antecapitulum`, `:1253-1284`).
+    public var aCapitulo: OccurrenceResult?
+    /// The commemorations, in the order they are said, each with its Vespers index.
+    public var commemorations: [Commemoration]
+}
+
+extension Commemorations {
+
+    /// `concurrence()` under *Divino Afflatu*. `nil` when the day can't be resolved.
+    public func divinoAfflatuVespers(day: Int, month: Int, year: Int) -> DivinoAfflatuVespers? {
+        let occurrence = Occurrence(corpus: corpus, context: context, calendar: calendar)
+        guard var todayResult = occurrence.resolve(day: day, month: month, year: year) else { return nil }
+        let next = Computus.addDays(1, day: day, month: month, year: year)
+        guard var tomorrowResult = occurrence.resolve(day: next.day, month: next.month, year: next.year) else {
+            return DivinoAfflatuVespers(office: todayResult, isFirstVespers: false, aCapitulo: nil, commemorations: [])
+        }
+        let resolver = SectionResolver(corpus: corpus, context: context)
+        // `:314-315`: on 23 December tomorrow's saint is set aside (Advent IV on the 24th).
+        if day == 23, month == 12, tomorrowResult.winningPath.hasPrefix("Sancti") {
+            let path = Occurrence.temporalPath(day: next.day, month: next.month, year: next.year, calendar: calendar, corpus: corpus, context: context)
+            if let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: path)) {
+                tomorrowResult = OccurrenceResult(sanctoralWins: false, winningPath: path, winningRank: rank, isSunday: tomorrowResult.isSunday)
+            }
+        }
+
+        func rule(_ path: String) -> String {
+            resolver.sectionExists(path: path, section: "Rule") ? resolver.resolve(path: path, section: "Rule") : ""
+        }
+        func has(_ text: String, _ pattern: String) -> Bool {
+            text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        func rankLine(_ rank: OfficeRank) -> String {
+            "\(rank.title);;\(rank.degreeLabel);;\(rank.numericPrecedence);;\(rank.communeReference)"
+        }
+        func temporalRank(_ d: Int, _ m: Int, _ y: Int) -> OfficeRank? {
+            let path = Occurrence.temporalPath(day: d, month: m, year: y, calendar: calendar, corpus: corpus, context: context)
+            return OfficeRank(rankFieldValue: resolver.resolveRank(path: path))
+        }
+        let privileged: Set<Double> = [1.15, 2.1, 2.99, 3.9]
+        // `horascommon.pl:322-345`, today at Vespers: a saint whose rule says "No secunda
+        // Vespera", a vigil, or a Simplex (outside 7-12 January) ends after None, and the
+        // feria's Vespers is said (Ss. Hippolytus and Cassian, 13 August 2026).
+        var droppedSaint: String?
+        if todayResult.sanctoralWins, todayResult.winningPath.hasPrefix("Sancti"),
+            has(rule(todayResult.winningPath), "No secunda Vespera") || has(rankLine(todayResult.winningRank), "vigilia")
+                || (todayResult.winningRank.numericPrecedence < 2 && !(month == 1 && day > 6 && day < 13))
+                // `:346-354`: All Souls' office ends after None (2 November 2026).
+                || (month == 11 && has(todayResult.winningRank.title, "Omnium Fidelium defunctorum"))
+        {
+            let path = Occurrence.temporalPath(day: day, month: month, year: year, calendar: calendar, corpus: corpus, context: context)
+            if let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: path)) {
+                droppedSaint = todayResult.winningPath
+                todayResult = OccurrenceResult(sanctoralWins: false, winningPath: path, winningRank: rank, isSunday: todayResult.isSunday)
+            }
+        }
+        // `:537-542`: the temporal office is among a saint's commemorations only when it
+        // is at least a privileged feria (1.5; 2.1 under a double of the II class), under a
+        // saint below the I class.
+        func withoutMinorTempora(_ entries: [Commemoration], winner: OccurrenceResult) -> [Commemoration] {
+            guard winner.sanctoralWins else { return entries }
+            let w = winner.winningRank
+            return entries.filter { entry in
+                guard entry.path.hasPrefix("Tempora") else { return true }
+                return w.numericPrecedence < 7 && !has(winner.winningPath, "01-01")
+                    && entry.rank.numericPrecedence >= (w.numericPrecedence >= 5 ? 2.1 : 1.5)
+                    && !(has(w.title, "Sangu") && has(entry.rank.title, "Cor[dp]"))
+            }
+        }
+        let dayOfWeek = Computus.dayOfWeek(day: day, month: month, year: year)
+        let weekName = TemporalCycle.weekName(day: day, month: month, year: year)
+
+        // Today (`occurrence(…, 0)`) and tomorrow (`occurrence(…, 1)`).
+        var winner: OccurrenceResult? = todayResult
+        var winnerRule = rule(todayResult.winningPath)
+        var rank = todayResult.winningRank.numericPrecedence
+        var wrank0 = todayResult.winningRank.title
+        let sanctoraloffice = todayResult.sanctoralWins
+        var trank = temporalRank(day, month, year)
+        var commemoentries = withoutMinorTempora(
+            runnersUp(day: day, month: month, year: year, winnerPath: todayResult.winningPath, ind: 3, keepSimplex: true), winner: todayResult
+        ).filter { $0.path != droppedSaint }
+        var comrank = commemoentries.first?.rank.numericPrecedence ?? 0
+
+        let cwinnerResult = tomorrowResult
+        let cwinnerRule = rule(cwinnerResult.winningPath)
+        var crank = cwinnerResult.winningRank.numericPrecedence
+        let cwrank0 = cwinnerResult.winningRank.title
+        let cwrankLine = rankLine(cwinnerResult.winningRank)
+        let csanctoraloffice = cwinnerResult.sanctoralWins
+        let ctrank = temporalRank(next.day, next.month, next.year)
+        var ccommemoentries = withoutMinorTempora(
+            runnersUp(day: next.day, month: next.month, year: next.year, winnerPath: cwinnerResult.winningPath, ind: 1, keepSimplex: true),
+            winner: cwinnerResult
+        )
+        let ccomrank = ccommemoentries.first?.rank.numericPrecedence ?? 0
+
+        // `:884-907`: today's rank at second Vespers.
+        if has(winnerRule, "No secunda Vespera") {
+            winner = nil
+            winnerRule = ""
+            wrank0 = ""
+            rank = 0
+        } else if weekName.hasPrefix("Quadp3"), dayOfWeek == 3 {
+            rank = 2.99    // Ash Wednesday gives way to a double
+        } else if has(weekName, "Quad[0-5]|Quadp|Adv|Pasc1"), dayOfWeek == 0 {
+            rank = 4.9     // so do the greater Sundays, to a double of the II class
+        } else if has(wrank0, "(?<!Albis )In Octava"), rank > 5 || has(wrank0, "Asc|Nat|Cord") {
+            rank = 4.99
+        }
+        // `:909-917`: a semidouble Sunday gives way at first Vespers to a double of the II class.
+        if has(cwrank0, "Dominica"), !has(cwrank0, "infra octavam"), has(cwinnerResult.winningRank.degreeLabel, "semiduplex") {
+            crank = 4.9
+        }
+        // `:918-935`: the octave's commemoration from second or first Vespers.
+        var octvespera = 0
+        if has(cwrank0, "Dominica"), has(trank?.title ?? "", "in.*octava") {
+            octvespera = 3
+        } else if has(cwrank0, "in.*octava|Vigilia Pent"), has(wrank0, "Dominica") || (winner?.winningPath.hasPrefix("Sancti") ?? false) {
+            octvespera = 1
+        }
+        // `:937-964`: before a Sunday, nothing of today's temporal office.
+        if has(ctrank?.title ?? "", "(?<!De )Dominica|Trinitatis") {
+            if sanctoraloffice, !has(todayResult.winningRank.title, "infra octavam Nativitatis$") {
+                if commemoentries.first.map({ $0.path.hasPrefix("Tempora") }) == true {
+                    commemoentries.removeFirst()
+                    comrank = commemoentries.first?.rank.numericPrecedence ?? 0
+                }
+            } else {
+                winner = nil
+                winnerRule = ""
+                rank = 0
+            }
+            trank = nil
+        }
+
+        let winnerPath = winner?.winningPath ?? ""
+        let winnerRankLine = winner.map { rankLine($0.winningRank) } ?? ""
+        var cwinner: Commemoration?
+        var vespersOffice: OccurrenceResult? = winner
+        var firstVespers = false
+        var aCapitulo: OccurrenceResult?
+
+        let noFirstVespers = has(cwinnerRule, "No prima vespera")
+            || (has(cwrankLine, "Feria|Sabbato|Vigilia|Quat[t]*uor") && !has(cwrankLine, "in Vigilia Epi|in octava|infra octavam|Dominica|C10"))
+            || (has(cwrankLine, "infra octavam|Vigilia Pent") && !has(cwrankLine, "Dominica") && sanctoraloffice == csanctoraloffice
+                && has(winnerRankLine, "infra octavam|post Octavam Asc|Quat.*Pent|Dominica (Resurrectionis|Pentecostes)"))
+            // `:992`'s `$weekname` is not set in `concurrence()`, so its test never holds.
+            || has(winnerPath, "01-01")
+            || (has(cwrankLine, "C10") && has(winnerRankLine, "C1[01]"))
+
+        if noFirstVespers {
+            // `:1007-1062`: today's Vespers.
+            if ccomrank >= (rank >= 5 && !has(cwrank0, "feria|sabbato|octava") ? 2.1 : 1.1), ccomrank != 1.5 {
+                // "Commemoratio Sanctorum crastinorum tantum": tomorrow's other offices stay.
+            } else {
+                ccommemoentries = []
+            }
+        } else if !sanctoraloffice, !csanctoraloffice, !cwinnerResult.winningPath.contains("C10") {
+            // `:1063-1095`: two temporal offices.
+            if crank >= rank || has(rule(todayResult.winningPath), "No secunda vespera") {
+                firstVespers = true
+                vespersOffice = cwinnerResult
+                if !(crank < 7 && crank != 6.5 && crank != 6 && comrank > 2 && !has(cwinnerRule, "no commemoratio")) {
+                    commemoentries = []
+                }
+                rank = crank
+            }
+            // else today's, nothing of tomorrow's office (its other offices are filtered below)
+        } else {
+            let flrank = rank
+            let flcrank = has(cwrankLine, "Dominica") ? 4.9 : crank
+            if (rank >= 7 && crank < 6)
+                || (rank >= 5 && !has(winnerPath, "feria|in.*octava") && crank < 2.1)
+                || (has(winnerPath, "Pent02-5") && has(cwinnerResult.winningPath, "07-01"))
+            {
+                // "Vespera de præcedenti; nihil de sequenti"
+                ccommemoentries = []
+            } else if (rank < 2 && !(rank == 1.15 && winnerPath.hasPrefix("Tempora")))
+                || (crank >= 6 && !(privileged.contains(rank) || rank >= 4.2) && !has(cwrank0, "Dominica|feria|in.*octava"))
+                || has(cwinnerResult.winningPath, "12-25|01-01")
+                || (crank >= 5 && !(rank == 1.15 || rank == 2.1 || rank >= 2.99) && !has(cwrank0, "Dominica|feria|in.*octava"))
+            {
+                // "Vespera de sequenti": of today, only a privileged office.
+                firstVespers = true
+                vespersOffice = cwinnerResult
+                let keeps = privileged.contains(comrank) && !has(cwinnerResult.winningPath, "12-25|01-01")
+                    && !(has(cwinnerResult.winningPath, "07-01") && has(trank?.title ?? "", "Sangu|Cor[dp]"))
+                if !keeps { commemoentries = [] }
+                rank = crank
+            } else if has(winnerRankLine, "Dominica"), !weekName.hasPrefix("Nat1"), rank <= 5, crank > 2.1, has(cwinnerRule, "Festum Domini") {
+                firstVespers = true
+                vespersOffice = cwinnerResult
+                if let winner { cwinner = Commemoration(path: winner.winningPath, rank: winner.winningRank, ind: 3) }
+                rank = crank
+            } else if has(cwrankLine, "Dominica"), !weekName.hasPrefix("Nat1"), crank <= 5, rank > 2.1, has(winnerRule, "Festum Domini") {
+                cwinner = Commemoration(path: cwinnerResult.winningPath, rank: cwinnerResult.winningRank, ind: 1)
+            } else if flcrank == flrank {
+                // "A capitulo de sequenti; commemoratio de præcedenti"
+                firstVespers = true
+                vespersOffice = cwinnerResult
+                aCapitulo = winner
+                if let winner { cwinner = Commemoration(path: winner.winningPath, rank: winner.winningRank, ind: 3) }
+                rank = crank
+            } else if crank > rank {
+                firstVespers = true
+                vespersOffice = cwinnerResult
+                if let winner { cwinner = Commemoration(path: winner.winningPath, rank: winner.winningRank, ind: 3) }
+                rank = crank
+            } else {
+                cwinner = Commemoration(path: cwinnerResult.winningPath, rank: cwinnerResult.winningRank, ind: 1)
+                if has(cwrankLine, "infra octavam|post Octavam Asc|Vigilia Pent")
+                    || (ccommemoentries.first.map { has(rankLine($0.rank), "infra octavam|post Octavam Asc|Vigilia Pent") } ?? false)
+                {
+                    commemoentries.removeAll {
+                        has(rankLine($0.rank), "infra octavam|post Octavam Asc|Vigilia Pent") && !has(rankLine($0.rank), "Dominica")
+                    }
+                }
+            }
+        }
+
+        // `:1336-1478`: what each evening keeps of the two days' other offices.
+        let trank2 = trank?.numericPrecedence ?? 0
+        let trank0 = trank?.title ?? ""
+        if !firstVespers {
+            let limit = rank >= 5 && !has(wrank0, "Dominica|feria|in.*octava") ? 2.1 : 1.1
+            ccommemoentries = ccommemoentries.filter { entry in
+                let line = rankLine(entry.rank)
+                if entry.path.hasPrefix("Tempora") || has(line, "infra octavam|post Octavam Asc|Vigilia Pent"), !has(line, "Dominica") { return false }
+                return !(entry.rank.numericPrecedence < limit || has(rule(entry.path), "No prima vespera"))
+            }
+            let limit2: Double = has(wrank0, "Dominica|feria|in.*octava") ? 2 : rank >= 6 ? 4.2 : rank >= 5 ? 2.1 : 2
+            commemoentries = commemoentries.filter { entry in
+                if entry.path.hasPrefix("Tempora"), (trank2 < 2 && trank2 != 1.15) || has(trank0, "Rogatio|Quattuor.*Sept") { return false }
+                let r = entry.rank.numericPrecedence
+                return !((r < limit2 && !privileged.contains(r)) || has(rule(entry.path), "No secunda vespera"))
+            }
+        } else {
+            let limit: Double = rank >= 6 && !has(cwrank0, "Dominica|feria|in.*octava") ? 4.2
+                : rank >= 5 && !has(cwrank0, "Dominica|feria|in.*octava") ? 2.99 : 2
+            let ctrank0 = ctrank?.title ?? ""
+            commemoentries = commemoentries.filter { entry in
+                if entry.path.hasPrefix("Tempora"), trank2 != 1.15 {
+                    if trank2 < 2 || has(trank0, "Rogatio|Quattuor.*Sept") { return false }
+                    if let a = trank0.firstMatch(of: /(?i)infra Octavam (.*)/), let b = ctrank0.firstMatch(of: /(?i)in Octava (.*)/), a.1 == b.1 { return false }
+                }
+                let r = entry.rank.numericPrecedence
+                return !((r < limit && !privileged.contains(r)) || has(rule(entry.path), "No secunda vespera") || has(entry.rank.title, "De VII di|Die VII infra"))
+            }
+            let climit: Double = has(cwrank0, "Dominica|feria|in.*octava") ? 1.1 : rank >= 6 ? 4.2 : rank >= 5 ? 2.2 : 1.1
+            ccommemoentries = ccommemoentries.filter { entry in
+                let line = rankLine(entry.rank)
+                if entry.path.hasPrefix("Tempora") || has(line, "infra octavam"), !has(line, "Dominica") { return false }
+                return !(entry.rank.numericPrecedence < climit || has(rule(entry.path), "No prima vespera")
+                    || (has(line, "Feria|Sabbato|Vigilia|Quat[t]*uor Temp") && !has(line, "in Vigilia Epi|in octava|Dominica")))
+            }
+        }
+
+        guard let office = vespersOffice else {
+            // Today has no Vespers of its own and tomorrow none either: the feria's.
+            return DivinoAfflatuVespers(office: todayResult, isFirstVespers: false, aCapitulo: nil, commemorations: [])
+        }
+
+        // `orationes.pl:256`: nothing is commemorated on a day of rank 7 or above.
+        guard office.winningRank.numericPrecedence < 7 else {
+            return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: [])
+        }
+        // `orationes.pl:349-480`: the concurrent office first (key 1000, or 4400 within the
+        // Epiphany octave), then tomorrow's and today's other offices by rank, a Sunday
+        // as 7; each at its own Vespers, an octave at `$octvespera`'s.
+        var keyed: [(key: Double, commemoration: Commemoration)] = []
+        var ccind = 0
+        if var c = cwinner {
+            if octvespera != 0, octvespera != c.ind, has(c.rank.title, "Octav") { c.ind = octvespera }
+            ccind += 1
+            keyed.append((10000 - (has(rule(c.path), "infra Octavam Epi") ? 5600 : 9000), c))
+        }
+        for (cv, entries) in [(1, ccommemoentries), (3, commemoentries)] {
+            for var entry in entries {
+                entry.ind = cv
+                if octvespera != 0, has(rankLine(entry.rank), "in.*octavam|post Octavam Asc") { entry.ind = octvespera }
+                ccind += 1
+                let base = has(entry.rank.title, "Dominic") || entry.path.hasSuffix("01-05") ? 7000 : entry.rank.numericPrecedence * 1000
+                keyed.append((10000 - base + Double(ccind), entry))
+            }
+        }
+        // `sort keys %cc` sorts as strings; the keys here are all four-digit numbers.
+        let ordered = keyed.enumerated().sorted { a, b in
+            let ka = String(format: "%.0f", a.element.key), kb = String(format: "%.0f", b.element.key)
+            return ka == kb ? a.offset < b.offset : ka < kb
+        }.map(\.element.commemoration)
+        return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: ordered)
+    }
+}

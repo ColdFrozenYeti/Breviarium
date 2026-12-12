@@ -72,6 +72,7 @@ public struct Commemorations {
     /// The commemorations for the Vespers actually prayed on the evening of `day`, as
     /// decided by `Concurrence.resolve(day:month:year:)`.
     public func resolve(day: Int, month: Int, year: Int) -> [Commemoration] {
+        if context.editio == .e1954 { return divinoAfflatuVespers(day: day, month: month, year: year)?.commemorations ?? [] }
         let concurrence = Concurrence(corpus: corpus, context: context, calendar: calendar)
         guard let result = concurrence.resolve(day: day, month: month, year: year) else { return [] }
 
@@ -342,7 +343,9 @@ public struct Commemorations {
     /// `@commemoentries` holds after `occurrence()`'s own winner selection
     /// (`Occurrence.swift` ports that selection itself; this reconstructs the losing
     /// side from the same two sources it reads).
-    private func runnersUp(day: Int, month: Int, year: Int, winnerPath: String, ind: Int) -> [Commemoration] {
+    /// `keepSimplex`: before 1955, the Simplex offices too, for `divinoAfflatuVespers` to
+    /// filter as DO does.
+    func runnersUp(day: Int, month: Int, year: Int, winnerPath: String, ind: Int, keepSimplex: Bool = false) -> [Commemoration] {
         let resolver = SectionResolver(corpus: corpus, context: context)
         var results: [Commemoration] = []
         // `horascommon.pl:1681-1684`: a saint's "Tempora none" clears every commemoration
@@ -401,7 +404,7 @@ public struct Commemorations {
                     let tLine = "\(temporalRank.title);;\(temporalRank.degreeLabel)"
                     if !matches(tLine, "Dominica(?!.*Trinitatis)|Feria|Sabbato|In Octava"), t >= 6, s < 2.1 { continue }
                 }
-                if ind != 2, rank.numericPrecedence < 2 { continue }
+                if ind != 2, !keepSimplex, rank.numericPrecedence < 2 { continue }
             } else if ind == 2 {
                 // `horascommon.pl:365`: under 1960 a I. classis temporal office leaves no
                 // saint below it (the Easter and Pentecost octaves: St George, 23 April).

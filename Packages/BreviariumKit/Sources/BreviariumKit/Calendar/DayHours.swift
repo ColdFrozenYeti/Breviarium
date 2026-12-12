@@ -1038,8 +1038,12 @@ extension HourAssembler {
         if winner.winningPath.hasPrefix("Sancti"), winner.winningRank.numericPrecedence >= 3 { return false }
         if winner.winningPath.hasPrefix("Tempora"), Self.duplexDegree(winner.winningRank) > 2 { return false }
         if Self.matches(rankLine, "octav"), !Self.matches(rankLine, "post Octavam") { return false }
-        let commemorated = Commemorations(corpus: corpus, context: context, calendar: calendar)
-            .laudsCommemorations(day: macroContext.day, month: macroContext.month, year: macroContext.year)
+        // At Vespers `$commemoratio` and `@commemoentries` are the concurrence's (St Anthony,
+        // a double, commemorated at Sunday's first Vespers, 17 January 2026: no suffrage).
+        let engine = Commemorations(corpus: corpus, context: context, calendar: calendar)
+        let commemorated = macroContext.hour == .vesperae
+            ? engine.resolve(day: macroContext.day, month: macroContext.month, year: macroContext.year)
+            : engine.laudsCommemorations(day: macroContext.day, month: macroContext.month, year: macroContext.year)
         return !commemorated.contains { c in
             c.rank.numericPrecedence >= 3 || Self.matches("\(c.rank.title);;\(c.rank.degreeLabel)", "octav")
         }

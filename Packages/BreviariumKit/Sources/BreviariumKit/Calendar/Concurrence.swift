@@ -10,6 +10,9 @@ public struct ConcurrenceResult: Sendable {
     /// Whichever office's Vespers is actually prayed — tomorrow's if
     /// `isFirstVespersOfTomorrow`, otherwise today's.
     public var vespersOffice: OccurrenceResult
+    /// Before 1955, *a capitulo de sequenti*: today's office, whose antiphons and psalms
+    /// are said before tomorrow's chapter.
+    public var aCapitulo: OccurrenceResult? = nil
 }
 
 /// Decides first-vs-second Vespers by running `Occurrence` for both today and tomorrow.
@@ -40,6 +43,11 @@ public struct Concurrence {
     }
 
     public func resolve(day: Int, month: Int, year: Int) -> ConcurrenceResult? {
+        if context.editio == .e1954 {
+            guard let da = Commemorations(corpus: corpus, context: context, calendar: calendar).divinoAfflatuVespers(day: day, month: month, year: year)
+            else { return nil }
+            return ConcurrenceResult(isFirstVespersOfTomorrow: da.isFirstVespers, vespersOffice: da.office, aCapitulo: da.aCapitulo)
+        }
         let occurrenceEngine = Occurrence(corpus: corpus, context: context, calendar: calendar)
         guard var today = occurrenceEngine.resolve(day: day, month: month, year: year) else { return nil }
         // `horascommon.pl:338`, "Simplex end after None": a Dominican Simplex saint (Bl. Jane
