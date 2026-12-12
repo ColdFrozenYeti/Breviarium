@@ -14,7 +14,7 @@ rows = [
     ("done", "1.5", "Released", "Home Screen and Lock Screen widgets"),
     ("done", "1.6", "Released", "Reminders to pray the hours, scheduled on the device"),
     ("next", "1.7", "Next", "iPhone Duo · Thea · Keep screen awake · the first App Store release"),
-    ("goal", "2.0", "Goal", "Votive offices · Ambrosian Office of the Dead, Little Office, full office"),
+    ("goal", "2.0", "Goal", "The 1954 office · votive offices · Ambrosian Office of the Dead, Little Office, full office"),
     ("later", "Maybe", "Later", "The Monastic office"),
 ]
 H = TOP + ROW * len(rows) + 28
@@ -26,7 +26,7 @@ out = []
 a = out.append
 a(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d">')
 a('<title id="t">Breviarium roadmap</title>')
-a('<desc id="d">Released: the alpha to 1.0, the Roman office from Matins to Compline with the Little Office of Our Lady, the Office of the Dead, the Martyrology, the Dominican rite and Ambrosian Compline; 1.1, Ambrosian Compline as prayed; 1.2 and 1.3, colour themes, typefaces and app icons; 1.4, native iPad support with the open-book spread, the Kalendarium and visible menus; 1.5, widgets; 1.6, reminders. Next: 1.7, the iPhone Duo, the Thea icon and Keep screen awake, and the first App Store release. Then 2.0: votive offices, the Ambrosian Office of the Dead and Little Office, and the full Ambrosian office once a complete source is found. Maybe later: the Monastic office.</desc>')
+a('<desc id="d">Released: the alpha to 1.0, the Roman office from Matins to Compline with the Little Office of Our Lady, the Office of the Dead, the Martyrology, the Dominican rite and Ambrosian Compline; 1.1, Ambrosian Compline as prayed; 1.2 and 1.3, colour themes, typefaces and app icons; 1.4, native iPad support with the open-book spread, the Kalendarium and visible menus; 1.5, widgets; 1.6, reminders. Next: 1.7, the iPhone Duo, the Thea icon and Keep screen awake, and the first App Store release. Then 2.0: the 1954 office (Divino Afflatu), votive offices, the Ambrosian Office of the Dead and Little Office, and the full Ambrosian office once a complete source is found. Maybe later: the Monastic office.</desc>')
 a(f'<rect width="{W}" height="{H}" rx="18" fill="{BG}"/>')
 a(f'<text x="{X-24}" y="52" font-family="{serif}" font-size="30" font-weight="700" fill="{WHITE}" letter-spacing="1.5">ROADMAP</text>')
 a(f'<text x="{W-40}" y="52" text-anchor="end" font-family="{sans}" font-size="15" font-style="italic" fill="{RUBRIC}">Alpha to 2.0</text>')

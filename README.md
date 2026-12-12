@@ -65,8 +65,9 @@ How each hour is put together: [Vespers](docs/rubrics-1960-vespers.md),
 ![Roadmap: the alpha to 1.6 released; next, 1.7, the iPhone Duo and the first App Store release; then 2.0](docs/images/roadmap.svg)
 
 The road to 1.0 is in [`docs/roadmap.md`](docs/roadmap.md), and the road to 2.0 in
-[`docs/roadmap-2.0.md`](docs/roadmap-2.0.md): after the App Store release, votive offices
-where the rubrics permit, the Ambrosian Office of the Dead and Little Office, and the full
+[`docs/roadmap-2.0.md`](docs/roadmap-2.0.md): after the App Store release, the 1954 office
+(the *Divino Afflatu* rubrics, as before the 1955 reform), votive offices where the rubrics
+permit, the Ambrosian Office of the Dead and Little Office, and the full
 Ambrosian office once a complete source is available, with Church of Ambrose's help. The
 Monastic office is a *maybe, later*.
 

@@ -7,6 +7,10 @@ was rejected under 4.2 on 2026-10-28), so 1.7 is its first release.
 
 Rules this follows (`CLAUDE.md`, *Before the App Store release*):
 - the name is *Breviarium 1962: Divine Office*; the name on the phone stays *Breviarium*;
+  from the release that ships the 1954 office (2.0 Beta 1, decided 2026-12-12) it becomes
+  *Breviarium: Traditional Office*, covering both editions (`../2.0_Beta_1_plan.md`). The
+  user reports the live name as *Breviarium 1960*: check App Store Connect and correct this
+  file to what is live;
 - the description says plainly, at the start, that this is the 1962 office and not the
   current Liturgy of the Hours (Universalis's request, 2026-10-16). It doesn't name
   Universalis: App Review's guideline 2.3.7 keeps other apps' names out of the metadata.
