@@ -233,8 +233,10 @@ public struct HourAssembler {
 
         // `specials.pl:36-37`: an office's own `[Special <hour>]` replaces the whole hour
         // (the Triduum's Compline, All Souls' little hours).
-        if hour != .vesperae {
-            let specialSection = "Special \(hour.doName)" + (hour == .laudes ? " 2" : "")
+        // At Vespers (`$vespera`'s index) before 1955 only: Holy Saturday's short Vespers,
+        // Easter's `[Special Vespera 1]` (4 April 2026).
+        if hour != .vesperae || context.editio == .e1954 {
+            let specialSection = "Special \(hour.doName)" + (hour == .laudes ? " 2" : hour == .vesperae ? (result.isFirstVespersOfTomorrow ? " 1" : " 3") : "")
             if resolver.sectionExists(path: winner.winningPath, section: specialSection) {
                 return assembleSpecialHour(
                     path: winner.winningPath, section: specialSection, resolver: resolver, macroContext: macroContext,
@@ -259,6 +261,7 @@ public struct HourAssembler {
         } ?? [:]
 
         var sections: [Section] = []
+        var oratioHasCommemorations = false
         var precesDominicalesPart = 0
         let matins = hour == .matutinum
             ? matinsDay(winner: winner, macroContext: macroContext, resolver: resolver, day: day, month: month, year: year) : nil
@@ -446,6 +449,8 @@ public struct HourAssembler {
                     }
                     // Commemorations only at the major hours (`orationes.pl`, `$horamajor`).
                     if hour.isMajor, officium == .diei, !Self.ruleOmits(rule: macroContext.winningRule, keyword: "Commemoratio") {
+                        let before = oratioUnits.count
+                        defer { oratioHasCommemorations = oratioUnits.count > before }
                         oratioUnits.append(contentsOf: assembleCommemorations(
                             day: day, month: month, year: year, winningRank: winner.winningRank, resolver: resolver, macroContext: macroContext,
                             englishResolver: englishResolver, winnerPath: winner.winningPath
@@ -657,6 +662,12 @@ public struct HourAssembler {
                 }
             case "Suffragium" where hour == .laudes || hour == .vesperae:
                 if let section = assembleSuffragium(winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver) {
+                    // `delconclusio`: the suffrage takes the conclusion, so the last
+                    // commemoration ends at its collect (St Paul before Septuagesima's
+                    // suffrage, 21 February 2026); a lone collect keeps its own.
+                    if oratioHasCommemorations, let index = sections.lastIndex(where: { $0.kind == .oratio }) {
+                        sections[index] = Section(kind: .oratio, units: Self.droppingCollectConclusion(sections[index].units))
+                    }
                     sections.append(section)
                 }
             case "Preces Dominicales et Feriales", "Preces Dominicales":
@@ -2536,6 +2547,10 @@ public struct HourAssembler {
                     // positionally, same as the Latin side does.
                     let englishLines = englishRawText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
                     if englishLines.count == pairs.count { englishAntiphons = englishLines }
+                } else if context.editio == .e1954 {
+                    // Numbered in part (`Sancti/08-01`): each line's antiphon, at its place.
+                    let englishLines = englishRawText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
+                    if englishLines.count == pairs.count { englishAntiphons = englishLines.map { $0.components(separatedBy: ";;")[0] } }
                 }
             }
         }
@@ -4297,6 +4312,26 @@ public struct HourAssembler {
     /// Latin-only if the counts don't match or a pair's shapes diverge (e.g. one side
     /// classified a line as `.rubric` and the other as `.prose`) — never guesses at a
     /// pairing it isn't sure of.
+    /// Pairs two columns read apart, unit by unit while their kinds agree; a Latin
+    /// *Orémus.* the English doesn't have stands alone.
+    static func alignedMerge(_ latinUnits: [Unit], _ englishUnits: [Unit]) -> [Unit] {
+        var result: [Unit] = []
+        var j = 0
+        for latin in latinUnits {
+            if case .prose(let text, _) = latin, text.trimmingCharacters(in: .whitespaces) == "Orémus.",
+                j < englishUnits.count, !{ if case .prose(let e, _) = englishUnits[j] { e.hasPrefix("Let us pray") } else { false } }()
+            {
+                result.append(latin)
+                continue
+            }
+            guard j < englishUnits.count else { result.append(latin); continue }
+            let merged = mergeEnglish([latin], [englishUnits[j]])
+            result.append(merged[0])
+            j += 1
+        }
+        return result
+    }
+
     static func mergeEnglish(_ latinUnits: [Unit], _ englishUnits: [Unit]?) -> [Unit] {
         guard let englishUnits, englishUnits.count == latinUnits.count else { return latinUnits }
         return zip(latinUnits, englishUnits).map { latin, english in

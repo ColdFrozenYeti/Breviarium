@@ -889,6 +889,16 @@ extension HourAssembler {
                         }
                         units.append(contentsOf: Self.unitsFromLines(part.latin, english: part.english))
                     }
+                } else if context.editio == .e1954, let englishLines,
+                    englishLines.filter({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }).count
+                        != chunk.lines.filter({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }).count
+                {
+                    // Holy Saturday's Vespers (`Tempora/Pasc0-0`): the Latin has a `v. Orémus.`
+                    // the English hasn't, so each column is read on its own and paired unit by
+                    // unit, the Latin *Orémus* alone.
+                    units.append(contentsOf: Self.alignedMerge(
+                        Self.unitsFromLines(chunk.lines.map(processed)), Self.unitsFromLines(englishLines)
+                    ))
                 } else {
                     units.append(contentsOf: Self.unitsFromLines(chunk.lines.map(processed), english: englishLines))
                 }

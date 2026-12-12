@@ -102,6 +102,9 @@ private nonisolated(unsafe) let englishChrome: [Regex<AnyRegexOutput>] = [
     try! Regex(#"^\s*Regula vel Evangelium"#),
     // All Souls' Dominican Prime: DO's label "Incipit specialis" on its opening.
     try! Regex(#"^\s*(Incipit )?specialis\b"#),
+    // 2.0 Beta 1: the label of Holy Saturday's Vespers before 1955 (`Tempora/Pasc0-0`'s
+    // `#Sabbato Sancto special Paschal Vespera`), in both columns.
+    try! Regex(#"^\s*Sabbato Sancto special Paschal Vespera\b"#),
     // The Dominican first Vespers' "Hymn" label inside the chapter's row, after the
     // responsory.
     try! Regex(#"\bHymn\b(?= |$)"#),
@@ -132,6 +135,7 @@ private nonisolated(unsafe) let latinChrome: [Regex<AnyRegexOutput>] = [
     try! Regex(#"^\s*Versus \(In loco Capituli\)"#),
     try! Regex(#"^\s*(Capitulum Responsorium Versus|Capitulum Responsorium|Capitulum Versus|Lectio brevis|Completorium singulare|Suffragium|Canticum: Benedictus|De Officio Capituli|Litaniæ|Canticum: Nunc dimittis|Antiphona finalis B\. ?M\. ?V\.|Antiphona finalis|Antiphonae finalis|Regula vel Evangelium)\b"#),
     try! Regex(#"^\s*(Incipit )?specialis\b"#),
+    try! Regex(#"^\s*Sabbato Sancto special Paschal Vespera\b"#),
     try! Regex(#"\bHymnus\b(?= |$)"#),
     try! Regex(#"Canticum Simeonis Luc\.\s*-?[\d:-]*"#),
     try! Regex(#"Canticum Zachariæ Luc\.\s*-?[\d:-]*"#),
