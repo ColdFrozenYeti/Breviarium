@@ -712,7 +712,7 @@ extension HourAssembler {
                 // 6 at the Patronage of St Joseph, 22 April 2026): the audit reproduces it,
                 // the app keeps the Latin's psalm.
                 var englishNumber: String?
-                if !SectionResolver.correctsDOErrors, let list = englishEntry?.psalms, offset < list.count, list[offset] != psalm {
+                if context.editio == .e1954, !SectionResolver.correctsDOErrors, let list = englishEntry?.psalms, offset < list.count, list[offset] != psalm {
                     englishNumber = list[offset]
                 }
                 let (title, content) = psalmUnits(
