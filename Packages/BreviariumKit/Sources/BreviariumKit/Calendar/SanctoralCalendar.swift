@@ -47,13 +47,23 @@ public struct SanctoralCalendar: Sendable {
     /// neither of those two types needed a single change for this.
     public func candidates(day: Int, month: Int, year: Int) -> [String] {
         let key = Computus.sanctoralKey(day: day, month: month, year: year)
+        let found: [String]
         if let transferred = transferredCandidates(targetKey: key, year: year) {
-            return transferred
+            found = transferred
+        } else if let raw = entries[key] {
+            found = raw.split(separator: "~")
+                .map(String.init)
+                .filter { !$0.isEmpty && !KalendariaResolver.isRemovalSentinel($0) }
+        } else {
+            return []
         }
-        guard let raw = entries[key] else { return [] }
-        return raw.split(separator: "~")
-            .map(String.init)
-            .filter { !$0.isEmpty && !KalendariaResolver.isRemovalSentinel($0) }
+        // `horascommon.pl:233-237`, "prevent duplicate vigil of St. Mathias in leap years":
+        // on 22 and 23 February of a leap year the vigil (`02-23o`) goes, kept for the
+        // 24th (`02-29`). Only the 1954 Kalendarium has it on the 23rd (23 February 2044).
+        if month == 2, day == 22 || day == 23, Computus.isLeapYear(year) {
+            return found.filter { !$0.hasPrefix("02-23o") }
+        }
+        return found
     }
 
     /// Looks up `targetKey` in the merged transfer table for `year`'s own Easter date —
@@ -122,12 +132,9 @@ public struct SanctoralCalendar: Sendable {
     /// computed for both years is `"c"` (whose own `01-03` entry is dropped that year by
     /// the leap-year filter regardless), while `Transfer/d.txt`'s own
     /// `"01-04=Tempora/Nat2-0"` (reached only via the extra file) is what actually
-    /// applies. The corresponding *extra numeric* file `load_transfers` also loads in the
-    /// same branch (`$easter++` first, wrapping `332` to `401`) is deliberately not
-    /// ported here — every numeric transfer file this corpus bundles (`Transfer/322.txt`
-    /// ... `426.txt`) only ever carries March/April Annunciation-adjacent keys, never a
-    /// January/February one, so it can't affect this gap either way; left for a future
-    /// pass if a real fixture ever needs it.
+    /// applies. The *extra numeric* file `load_transfers` loads in the same branch
+    /// (`$easter++` first, wrapping `332` to `401`) is ported too since 2.0 Beta 1: the
+    /// 1954 tables carry February keys in their numeric files (`nextEasterKey`).
     /// `initiarule` (`specmatins.pl:1611-1624`): the Scripture transfer entry for the date
     /// (`Tabulae/Stransfer`), e.g. `Epi1-0a` for 12 January under letter `f` (2030).
     public func scriptureTransfer(day: Int, month: Int, year: Int) -> String? {
@@ -164,12 +171,17 @@ public struct SanctoralCalendar: Sendable {
 
         var source: String?
         if !(isLeap && isJanOrEarlyFeb) {
-            if let letterFile = transferTable[prefix + letterKey], let value = letterFile[targetKey] { source = value }
+            for key in [letterKey, numericKey] {
+                guard let value = transferTable[prefix + key]?[targetKey] else { continue }
+                if isLeap, Self.startsWithEarlyDate(value) { continue }
+                source = value
+            }
         }
-        if let numericFile = transferTable[prefix + numericKey], let value = numericFile[targetKey] { source = value }
         if isLeap, isJanOrEarlyFeb {
-            let extraLetterKey = letters[(letterIndex + 1) % 7]
-            if let extraLetterFile = transferTable[prefix + extraLetterKey], let value = extraLetterFile[targetKey] { source = value }
+            // The next letter's and the next Easter date's files, filter 2 (`Directorium.pm:154-161`).
+            for key in [letters[(letterIndex + 1) % 7], Self.nextEasterKey(easterNumber)] {
+                if let value = transferTable[prefix + key]?[targetKey] { source = value }
+            }
         }
         return source?.isEmpty == false ? source : nil
     }
@@ -180,6 +192,21 @@ public struct SanctoralCalendar: Sendable {
     /// portion of that alternation is relevant: any `01-*` key, or `02-0*`/`02-1*`
     /// (1-19 February), or `02-2` followed by `0`/`1`/`2`/`3`/`9` (20-23 and 29
     /// February — the regex's own character class `[01239]` really does skip 24-28).
+    /// `load_transfers`' `$easter++` (`Directorium.pm:159-160`): in a leap year January and
+    /// early February come from the next Easter date's file, `332` wrapping to `401`.
+    /// The 1954 tables need it: `Transfer/418.txt`'s `02-13=Tempora/Epi6-0` anticipates
+    /// the sixth Sunday after Epiphany on Saturday 13 February 2044, not `417.txt`'s 12th.
+    static func nextEasterKey(_ easterNumber: Int) -> String {
+        let next = easterNumber + 1 == 332 ? 401 : easterNumber + 1
+        return "\(next)"
+    }
+
+    /// `load_transfer_file`'s filter 1 (`Directorium.pm:64`, `$regexp2`) also drops a line
+    /// whose value begins with a January or early-February date.
+    static func startsWithEarlyDate(_ value: String) -> Bool {
+        value.range(of: #"^(01|02-[01]|02-2[0123])"#, options: .regularExpression) != nil
+    }
+
     private static func isJanuaryOrEarlyFebruaryTransferKey(_ key: String) -> Bool {
         if key.hasPrefix("01") { return true }
         if key.hasPrefix("02-0") || key.hasPrefix("02-1") { return true }
@@ -250,14 +277,24 @@ public struct SanctoralCalendar: Sendable {
         let letters = ["a", "b", "c", "d", "e", "f", "g"]
         let letterIndex = (easterNumber - 319 + (easter.month == 4 ? 1 : 0)) % 7
 
-        var filesToCheck = [transferTable[letters[letterIndex]], transferTable[numericKey]]
-        if Computus.isLeapYear(year) {
-            filesToCheck.append(transferTable[letters[(letterIndex + 1) % 7]])
+        let isLeap = Computus.isLeapYear(year)
+        // In a leap year the year's files give 24 February to December, the next letter's
+        // and the next Easter date's January to 23 February (`load_transfer_file`'s filters).
+        var filesToCheck: [(file: [String: String]?, filter: Int)] = [
+            (transferTable[letters[letterIndex]], isLeap ? 1 : 0), (transferTable[numericKey], isLeap ? 1 : 0),
+        ]
+        if isLeap {
+            filesToCheck.append((transferTable[letters[(letterIndex + 1) % 7]], 2))
+            filesToCheck.append((transferTable[nextEasterKey(easterNumber)], 2))
         }
 
-        for file in filesToCheck.compactMap({ $0 }) {
+        for (file, filter) in filesToCheck {
+            guard let file else { continue }
             for (key, value) in file {
                 guard !value.isEmpty, !value.hasSuffix("v") else { continue }
+                let early = isJanuaryOrEarlyFebruaryTransferKey(key.hasPrefix("Hy") ? String(key.dropFirst(2)) : key)
+                if filter == 1, early || startsWithEarlyDate(value) { continue }
+                if filter == 2, !early { continue }
                 // `Directorium.pm:266`, `$val !~ /^$key/`: an entry that stays on its own
                 // date moves nothing away (`e.txt`'s `08-09=08-09cc`: St Romanus in 2025).
                 if value.hasPrefix(key) { continue }

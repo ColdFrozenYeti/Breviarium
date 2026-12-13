@@ -1319,6 +1319,12 @@ extension HourAssembler {
             {
                 return LectioSource(text: text ?? "", responsoryPath: nil, responsoryNumber: num, hashPath: hashPath, transferred: (path, lesson))
             }
+            // Otherwise `%w` takes the occurring Scripture's responsory of the transferred
+            // lesson's number when the winner has none of its own (`:1736-1739`): a saint's
+            // first nocturn under a leap year's Scripture transfer (12 February 2044).
+            if context.editio == .e1954, let scriptura = matins.scriptura, section(scriptura, "Responsory\(lesson)") != nil {
+                return LectioSource(text: text ?? "", responsoryPath: nil, responsoryNumber: num, hashPath: hashPath, transferred: (scriptura, lesson))
+            }
             source = office
         }
         if lessonType != .defaultType || (office.hasPrefix("Sancti") && matins.rank < 2), num > 2 { responsoryNumber = 3 }
@@ -1590,7 +1596,16 @@ extension HourAssembler {
         }
         let latinLines = normalised(latin, resolver)
         let englishLines = english.flatMap { eng in englishResolver.map { normalised(eng, $0) } }
-        let paired = englishLines?.count == latinLines.count ? englishLines : nil
+        var paired = englishLines?.count == latinLines.count ? englishLines : nil
+        // Before 1955 a Latin responsory can carry its *Glória Patri* twice (its own
+        // `&Gloria` and `responsory_gloria`'s, `Tempora/Pasc4-0`'s eighth read on Our Lady's
+        // Saturday, 21 May 2044) while the English, its own text, has one: the English
+        // goes with the Latin line by line, the extra Latin lines alone.
+        if paired == nil, context.editio == .e1954, let englishLines, !englishLines.isEmpty, englishLines.count < latinLines.count,
+            latinLines.count - englishLines.count == 2, latinLines.suffix(2) == latinLines.dropLast(2).suffix(2)
+        {
+            paired = englishLines + Array(repeating: "", count: 2)
+        }
         var units: [Unit] = []
         var index = 0
         while index < latinLines.count {
@@ -1604,11 +1619,12 @@ extension HourAssembler {
             } else if line.hasPrefix("V."), index + 1 < latinLines.count, latinLines[index + 1].hasPrefix("R.") {
                 units.append(.versicleResponse(
                     versicle: DOMarkers.stripLineLabel(line), response: DOMarkers.stripLineLabel(latinLines[index + 1]),
-                    versicleEnglish: paired.map { DOMarkers.stripLineLabel($0[index]) }, responseEnglish: paired.map { DOMarkers.stripLineLabel($0[index + 1]) }
+                    versicleEnglish: paired.flatMap { $0[index].isEmpty ? nil : DOMarkers.stripLineLabel($0[index]) },
+                    responseEnglish: paired.flatMap { $0[index + 1].isEmpty ? nil : DOMarkers.stripLineLabel($0[index + 1]) }
                 ))
                 index += 2
             } else {
-                units.append(contentsOf: Self.unitsFromLines([line], english: paired.map { [$0[index]] }))
+                units.append(contentsOf: Self.unitsFromLines([line], english: paired.flatMap { $0[index].isEmpty ? nil : [$0[index]] }))
                 index += 1
             }
         }

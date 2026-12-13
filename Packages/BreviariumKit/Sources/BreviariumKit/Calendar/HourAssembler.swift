@@ -241,7 +241,11 @@ public struct HourAssembler {
         if context.editio == .e1954, hour == .completorium, officium == .diei, context.rite == .romanus {
             let tomorrow = Computus.addDays(1, day: day, month: month, year: year)
             let allSouls = "Sancti/11-02"
-            if tomorrow.month == 11, tomorrow.day == 2, Computus.dayOfWeek(day: tomorrow.day, month: tomorrow.month, year: tomorrow.year) == 1,
+            // Whenever tomorrow is All Souls': 2 November unless a Sunday, else Monday 3
+            // November (`:330-335`, All Saints yields its Compline unless on a Saturday).
+            // Tuesday 1 November 2044 and Sunday 2 November 2025 end with it too.
+            let tomorrowWeekday = Computus.dayOfWeek(day: tomorrow.day, month: tomorrow.month, year: tomorrow.year)
+            if tomorrow.month == 11, (tomorrow.day == 2 && tomorrowWeekday != 0) || (tomorrow.day == 3 && tomorrowWeekday == 1),
                 resolver.sectionExists(path: allSouls, section: "Special Completorium"),
                 let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: allSouls))
             {
@@ -1436,6 +1440,14 @@ public struct HourAssembler {
         // 9900`, below every calendar commemoration's).
         if let own, !mustReduceToOne || toRender.isEmpty { toRender.append(own) }
 
+        // DO's `$commune` is the winner's Commune when a commemorated office's file is read:
+        // Our Lady's Saturday commemorated at St Martha's Vespers (a virgin, C6) takes C10's
+        // `[Versum 1] (sed commune C6)`, *Benedícta tu in muliéribus* (29 July 2033).
+        var commemorationResolver = resolver, commemorationEnglishResolver = englishResolver
+        if context.editio == .e1954 {
+            commemorationResolver.context.commune = winningRank.communeReference
+            commemorationEnglishResolver?.context.commune = winningRank.communeReference
+        }
         var blocks = toRender.map {
             $0.winnersSection != nil ? winnersSectionUnits(
                 $0, weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek,
@@ -1443,7 +1455,7 @@ public struct HourAssembler {
                 officeTitle: winningRank.title
             ) : commemorationUnits(
                 for: $0, ind: $0.ind, weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek,
-                day: day, month: month, year: year, resolver: resolver, englishResolver: englishResolver,
+                day: day, month: month, year: year, resolver: commemorationResolver, englishResolver: commemorationEnglishResolver,
                 officeTitle: winningRank.title
             ) ?? (divinoAfflatuLauds ? vigiliaCommemorationUnits(
                 for: $0, weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek,
@@ -1884,8 +1896,15 @@ public struct HourAssembler {
         // The psalter's antiphons and versicles (`getfrompsalterium`) keep today's.
         let todaysResolver = resolver, todaysEnglishResolver = englishResolver
         var resolver = resolver, englishResolver = englishResolver
-        if resolver.context.editio == .e1954, ind == 1 {
-            let next = Computus.addDays(1, day: day, month: month, year: year)
+        // Only the files `occurrence` reads for tomorrow: its temporal office and its first
+        // saint (`$sname`). A further saint of tomorrow's (`@commemoentries`) is read later,
+        // on today's weekday: St Liborius' collect on Friday evening is *Da, quǽsumus*, not
+        // the Saturday *Exáudi* (`Sancti/07-23cc`, 22 July 2044).
+        let next = Computus.addDays(1, day: day, month: month, year: year)
+        let tomorrowsOwn = commemoration.path.hasPrefix("Tempora")
+            || calendar.candidates(day: next.day, month: next.month, year: next.year).first
+                .map { commemoration.path == resolver.context.rite.adjusted("Sancti/\($0)", latin: corpus) } ?? false
+        if resolver.context.editio == .e1954, ind == 1, tomorrowsOwn {
             let feria = Computus.dayOfWeek(day: next.day, month: next.month, year: next.year) + 1
             resolver.context.feria = feria
             englishResolver?.context.feria = feria
