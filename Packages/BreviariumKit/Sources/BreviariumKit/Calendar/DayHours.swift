@@ -1600,7 +1600,17 @@ extension HourAssembler {
             sections.append(Section(kind: .capitulum, units: Self.capitulumUnits(latin: texts.latin, english: texts.english, thanks: thanks)))
         }
 
-        var hymnLocation = proprium("Hymnus Laudes", flag: true, winner: winner, resolver: resolver, weekName: weekName)
+        // `hymni.pl:80-91`, before 1955: when the first Vespers hymn was lost, Lauds says
+        // the Matins hymn (`hymnshift`), or the Matins hymn before its own (`hymnshiftmerge`).
+        let hymnShift = context.editio == .e1954 ? calendar.hymnTransfer(day: day, month: month, year: year) : nil
+        var shiftMergeLaudes: (latin: String, english: String?)?
+        var hymnLocation = proprium(hymnShift == 2 ? "Hymnus Matutinum" : "Hymnus Laudes", flag: true, winner: winner, resolver: resolver, weekName: weekName)
+        if hymnShift == 3, let laudes = hymnLocation, resolver.sectionExists(path: laudes.path, section: laudes.section),
+            let matutinum = proprium("Hymnus Matutinum", flag: true, winner: winner, resolver: resolver, weekName: weekName)
+        {
+            shiftMergeLaudes = bothTexts(path: laudes.path, section: laudes.section, resolver: resolver, englishResolver: englishResolver)
+            hymnLocation = matutinum
+        }
         if hymnLocation == nil {
             var name = "Hymnus \(season("Hymnus major")) Laudes"
             let suffix = Self.monthdayTitleSuffix(office: winner.winningPath, day: day, month: month, year: year, tomorrow: false,
@@ -1616,6 +1626,15 @@ extension HourAssembler {
         }
         if let hymnLocation, resolver.sectionExists(path: hymnLocation.path, section: hymnLocation.section) {
             var texts = bothTexts(path: hymnLocation.path, section: hymnLocation.section, resolver: resolver, englishResolver: englishResolver)
+            if let laudes = shiftMergeLaudes {
+                func merged(_ first: String, _ own: String) -> String {
+                    let own = own.replacingOccurrences(of: #"^v\. "#, with: "", options: .regularExpression)
+                    guard let last = first.range(of: "_", options: .backwards) else { return first }
+                    return String(first[..<last.lowerBound]) + "_\n" + own
+                }
+                texts.latin = merged(texts.latin, laudes.latin)
+                if let english = texts.english, let own = laudes.english { texts.english = merged(english, own) }
+            }
             let rule = macroContext.winningRule
             texts.latin = withDoxology(texts.latin, office: winner.winningPath, rule: rule, macroContext: macroContext, resolver: resolver)
             if let englishResolver {

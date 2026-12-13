@@ -3740,8 +3740,13 @@ public struct HourAssembler {
         // proper to her own office, not the Commune's generic one) — this project's
         // engine used to skip straight past it to the Commune's "Iesu, corona
         // Virginum" (Commune of Virgins), since it never tried the indexed key at all.
-        let hymnusFromIndexedSection = macroContext.isFirstVespers ? nil : lookup("\(hymnusBaseSection) 3")
-        if let hymnus = hymnusFromIndexedSection ?? lookup(hymnusBaseSection, majorSpecialSection: "Hymnus Vespera") {
+        // `hymni.pl:80-83`, before 1955: when the hymns are shifted, Vespers says Lauds'
+        // (`hymnshift`, the transfer table's `Hy` entry `2`).
+        let hymnShifted = context.editio == .e1954 && macroContext.year > 0
+            && calendar.hymnTransfer(day: macroContext.day, month: macroContext.month, year: macroContext.year) == 2
+        let hymnusSection = hymnShifted ? "Hymnus Laudes" : hymnusBaseSection
+        let hymnusFromIndexedSection = macroContext.isFirstVespers ? nil : lookup("\(hymnusSection) 3")
+        if let hymnus = hymnusFromIndexedSection ?? lookup(hymnusSection, majorSpecialSection: "Hymnus Vespera") {
             let rule = macroContext.winningRule
             let latinStanzas = Self.hymnStanzas(withDoxology(hymnus.latin, office: office, rule: rule, macroContext: macroContext, resolver: resolver))
             let englishStanzas = englishResolver.flatMap { eng in

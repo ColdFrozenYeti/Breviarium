@@ -134,6 +134,15 @@ public struct SanctoralCalendar: Sendable {
         transferSource(targetKey: Computus.sanctoralKey(day: day, month: month, year: year), year: year, prefix: "S:")
     }
 
+    /// `hymnmerge`, `hymnshift`, `hymnshiftmerge` (`Directorium.pm:333-361`): the transfer
+    /// table's `Hy` entry for the date, `1` (merge), `2` (shift) or `3` (shift and merge),
+    /// when a feast's first Vespers hymn was lost to concurrence (St Venantius, 18 May
+    /// 2026, before 1955).
+    public func hymnTransfer(day: Int, month: Int, year: Int) -> Int? {
+        transferSource(targetKey: "Hy" + Computus.sanctoralKey(day: day, month: month, year: year), year: year)
+            .flatMap { Int($0.trimmingCharacters(in: .whitespaces).prefix(1)) }
+    }
+
     private func transferSource(targetKey: String, year: Int, prefix: String = "") -> String? {
         // DO's `||` chain: the version's own table, then its transferbase's. An empty
         // value counts as none, as it does in Perl.
@@ -151,7 +160,7 @@ public struct SanctoralCalendar: Sendable {
         let letterIndex = (easterNumber - 319 + (easter.month == 4 ? 1 : 0)) % 7
         let letterKey = letters[letterIndex]
         let isLeap = Computus.isLeapYear(year)
-        let isJanOrEarlyFeb = isJanuaryOrEarlyFebruaryTransferKey(targetKey)
+        let isJanOrEarlyFeb = isJanuaryOrEarlyFebruaryTransferKey(targetKey.hasPrefix("Hy") ? String(targetKey.dropFirst(2)) : targetKey)
 
         var source: String?
         if !(isLeap && isJanOrEarlyFeb) {
