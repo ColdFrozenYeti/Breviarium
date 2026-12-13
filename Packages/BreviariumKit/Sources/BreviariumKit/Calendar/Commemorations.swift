@@ -392,6 +392,15 @@ public struct Commemorations {
             if !calendar.hasOwnTransferEntry(day: day, month: month, year: year),
                 calendar.isTransferredAwayThisYear(candidateKey: candidate, year: year)
             {
+                // Before 1955 the day's saint transferred away leaves `$srank` empty, so
+                // `:364-372` judges a rank of 0, and a I. classis temporal office clears the
+                // Kalendarium's other saints with it (Ss. Processus and Martinian under the
+                // Sacred Heart, the Visitation moved, 2 July 2038).
+                if divinoAfflatu, candidateIndex == 0, let temporalRank {
+                    let t = temporalRank.numericPrecedence
+                    let tLine = "\(temporalRank.title);;\(temporalRank.degreeLabel)"
+                    if t >= 7 || (!matches(tLine, "Dominica(?!.*Trinitatis)|Feria|Sabbato|In Octava") && t >= 6) { break }
+                }
                 continue
             }
             // `horascommon.pl:379`, `$version =~ /1960/`: not the Order's "… - 1962", which

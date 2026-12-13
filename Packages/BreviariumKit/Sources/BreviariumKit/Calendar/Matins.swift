@@ -1309,10 +1309,13 @@ extension HourAssembler {
         var responsoryNumber = num
         if let (path, lesson) = transferredResponsory {
             // `tferifile`: the transferred book's responsory when it brings its own.
+            // `%winit` is the occurring Scripture's hash when the day's own lessons move
+            // (`%scriptura`, the month's week file: `Tempora/114-5` for `Pent22-5`), so its
+            // `[Scriptura]` is read through the same merge (19 November 2038).
             let rule = resolver.resolve(path: path, section: "Rule")
             if section(path, "Responsory\(lesson)") != nil,
                 has(rule, "Initia cum Responsory") || has(resolver.resolveRank(path: path), "Dominica")
-                    || (resolver.sectionExists(path: path, section: "Scriptura") && has(resolver.resolve(path: path, section: "Scriptura"), "Dominica"))
+                    || has(section(path, "Scriptura") ?? "", "Dominica")
             {
                 return LectioSource(text: text ?? "", responsoryPath: nil, responsoryNumber: num, hashPath: hashPath, transferred: (path, lesson))
             }

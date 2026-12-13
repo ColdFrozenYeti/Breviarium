@@ -929,8 +929,12 @@ public struct HourAssembler {
             var commemoratioRule = commemoratioRule
             // At Compline before 1955, `$commemoratio` is the evening's: the concurrent office,
             // else today's first commemoration (the Sacred Heart's octave under St Ephrem, 17
-            // June 2026: *Qui Corde fundis grátiam*).
-            if commemoratioRule.isEmpty, context.editio == .e1954, macroContext.hour == .completorium, macroContext.year > 0 {
+            // June 2026: *Qui Corde fundis grátiam*). So at Vespers: under St Barnabas, with St
+            // John of St Facundus commemorated *de sequenti*, the octave's doxology isn't
+            // taken (11 June 2029).
+            if commemoratioRule.isEmpty, context.editio == .e1954, macroContext.hour == .completorium || macroContext.hour == .vesperae,
+                macroContext.year > 0
+            {
                 let vespers = Commemorations(corpus: corpus, context: context, calendar: calendar)
                     .divinoAfflatuVespers(day: macroContext.day, month: macroContext.month, year: macroContext.year)
                 // DO reads `$commemoratio{Rule}` from the Latin file in both columns: the
