@@ -87,7 +87,12 @@ extension HourAssembler {
         let office = winner.winningPath
         let rank = winner.winningRank.numericPrecedence
         let dayname1 = "\(winner.winningRank.title) \(winner.winningRank.degreeLabel)"
-        let rule = macroContext.winningRule
+        var rule = macroContext.winningRule
+        // `horascommon.pl:1671-1673`: the Holy Innocents on a Sunday have the *Te Deum*
+        // (28 December 2025, before 1955; under 1960 the Sunday wins).
+        if context.editio == .e1954, office.contains("12-28"), macroContext.dayOfWeek == 0 {
+            rule = rule.replacingOccurrences(of: "no Te Deum", with: "")
+        }
         // `$scriptura`: the day's temporal office when a saint (or Our Lady on Saturday)
         // wins below rank 7.
         var scriptura: String?
@@ -1440,6 +1445,20 @@ extension HourAssembler {
         source.text = source.text.split(separator: "\n", omittingEmptySubsequences: false)
             .map { Self.processingInlineAlleluias(String($0), paschal: matins.paschal) }.joined(separator: "\n")
         var englishSource = englishResolver.map { lectioSource(lesson, matins: matins, resolver: $0) }
+        // `:1026-1040`: before 1955, an office whose rule says `Contract8` reads its eighth
+        // and ninth lessons as one when a commemoration takes the ninth (St Michael on a
+        // Sunday, 29 September 2030).
+        if context.editio == .e1954, lesson == 8, has(matins.rule, "Contract8"),
+            !resolver.sectionExists(path: matins.office, section: "Responsory9"),
+            resolver.sectionExists(path: matins.office, section: "Lectio8"), resolver.sectionExists(path: matins.office, section: "Lectio9"),
+            lectioSource(9, matins: matins, resolver: resolver).text != resolver.resolve(path: matins.office, section: "Lectio9")
+        {
+            func contracted(_ resolver: SectionResolver) -> String {
+                resolver.resolve(path: matins.office, section: "Lectio8") + "\n" + resolver.resolve(path: matins.office, section: "Lectio9")
+            }
+            source.text = contracted(resolver)
+            if let englishResolver, englishSource != nil { englishSource?.text = contracted(englishResolver) }
+        }
         // `:1349-1353`: outside Latin, a parenthesised reference or number loses its brackets
         // (`parenthesised_text`), "(2 Cor. ii. 15.)" showing as "2 Cor. ii. 15.".
         if let text = englishSource?.text {

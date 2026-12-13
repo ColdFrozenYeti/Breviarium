@@ -369,6 +369,7 @@ public struct Commemorations {
         let temporalPath = Occurrence.temporalPath(day: day, month: month, year: year, calendar: calendar, corpus: corpus, context: context)
         let temporalRank = OfficeRank(rankFieldValue: resolver.resolveRank(path: temporalPath))
         if temporalPath != winnerPath, let temporalRank,
+            !(divinoAfflatu && calendar.isTemporalTransferredAwayThisYear(path: temporalPath, year: year)),
             divinoAfflatu || !isTemporaDiscardedBySanctoral1960(day: day, month: month, year: year, temporalRank: temporalRank, winnerPath: winnerPath),
             ind != 2 || isTemporaCommemoratedUnderSaint(temporalRank: temporalRank, winnerPath: winnerPath, resolver: resolver)
         {

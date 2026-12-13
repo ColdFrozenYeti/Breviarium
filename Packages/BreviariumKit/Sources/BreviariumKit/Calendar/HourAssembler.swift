@@ -918,12 +918,25 @@ public struct HourAssembler {
         guard context.editio == .e1954, hymn.contains("*") else { return hymn }
         var dox = ""
         var named = false
-        if resolver.sectionExists(path: office, section: "Doxology") {
-            dox = resolver.resolve(path: office, section: "Doxology")
+        // DO reads tomorrow's office while `$dayofweek` is tomorrow's and caches it, so at
+        // first Vespers and Compline its conditions see tomorrow's weekday: All Saints'
+        // `[Doxology] (rubrica divino et mense 10 et feria 2)`, Christ the King's, on
+        // Sunday 31 October 2027 (`$month` is still today's).
+        var ownResolver = resolver
+        if macroContext.isFirstVespers, macroContext.hour == .vesperae || macroContext.hour == .completorium, macroContext.year > 0 {
+            let next = Computus.addDays(1, day: macroContext.day, month: macroContext.month, year: macroContext.year)
+            ownResolver.context.feria = Computus.dayOfWeek(day: next.day, month: next.month, year: next.year) + 1
+            ownResolver.context.mense = macroContext.month    // `$month` stays today's
+        }
+        if ownResolver.sectionExists(path: office, section: "Doxology") {
+            dox = ownResolver.resolve(path: office, section: "Doxology")
             named = true
         } else {
             var dname = ""
-            let day = macroContext.officeDay, month = macroContext.officeMonth
+            // At Compline DO's `$day` and `$month` are today's again: the Saturday before Advent
+            // III's Compline is within 9-15 December, *Qui natus es de Vírgine* (15 December 2029).
+            let compline = macroContext.hour == .completorium && macroContext.year > 0
+            let day = compline ? macroContext.day : macroContext.officeDay, month = compline ? macroContext.month : macroContext.officeMonth
             // DO's `$commemoratio`: the first office commemorated today, unless the caller names one.
             var commemoratioRule = commemoratioRule
             // At Compline before 1955, `$commemoratio` is the evening's: the concurrent office,
@@ -1465,7 +1478,9 @@ public struct HourAssembler {
             ) ?? (divinoAfflatuLauds ? vigiliaCommemorationUnits(
                 for: $0, weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek,
                 temporalTitle: temporalTitle(day: day, month: month, year: year, resolver: resolver),
-                resolver: resolver, englishResolver: englishResolver
+                // `C1v`'s `[Oratio] (sed commune C4)`: St Matthias' vigil under St Peter's
+                // Chair or St Peter Damian takes its second collect (22 February 2025).
+                resolver: commemorationResolver, englishResolver: commemorationEnglishResolver
             ) : nil) ?? []
         }
         // Its heading is the section's own "!Commemoratio …" line, in each language.
@@ -1596,6 +1611,15 @@ public struct HourAssembler {
         // saint (Rogation Monday, 30 April 2035, under St Catherine of Siena).
         let resolver = SectionResolver(corpus: corpus, context: context)
         let temporal = Occurrence.temporalPath(day: day, month: month, year: year, calendar: calendar, corpus: corpus, context: context)
+        // `horascommon.pl:621-623`: at Lauds `$scriptura` is set only when the page head has
+        // no other line, so before 1955 a saint's own commemoration keeps the temporal
+        // office's rule out, unless it is the temporal office that is commemorated (St Bede
+        // with St John I on Rogation Tuesday, 27 May 2025: no Litanies).
+        if context.editio == .e1954, temporal != winnerPath {
+            let commemorated = Commemorations(corpus: corpus, context: context, calendar: calendar)
+                .laudsCommemorations(day: day, month: month, year: year).map(\.path)
+            if !commemorated.isEmpty, !commemorated.contains(temporal) { return false }
+        }
         return temporal != winnerPath && resolver.sectionExists(path: temporal, section: "Rule")
             && resolver.resolve(path: temporal, section: "Rule").range(of: "Laudes Litania", options: .caseInsensitive) != nil
     }
@@ -1971,10 +1995,17 @@ public struct HourAssembler {
                 office: commemoration.path, section: "Ant \(index)", day: day, month: month, year: year, tomorrow: ind == 1, resolver: resolver
             ) ?? (resolver.sectionExists(path: commemoration.path, section: "Ant \(index)") ? (commemoration.path, "Ant \(index)") : nil)
         }
-        let divinoAfflatuAnt = resolver.context.editio == .e1954 ? ownAnt(ind) ?? ownAnt(4 - ind) : nil
+        // `orationes.pl:758-768` (GitHub #4579): a Sunday after the Epiphany with no antiphon
+        // of its own for this Vespers takes the ferial one, on today's weekday: *Suscépit
+        // Deus Israël* at the Purification's first Vespers on Saturday 1 February 2025.
+        let epiphanySunday: (path: String, section: String)? = resolver.context.editio == .e1954 && ownAnt(ind) == nil
+            && commemoration.path.range(of: #"Epi[2-6]-0$"#, options: .regularExpression) != nil
+            ? ("Psalterium/Special/Major Special", "Feria Ant 3") : nil
+        let divinoAfflatuAnt = resolver.context.editio == .e1954 ? epiphanySunday ?? ownAnt(ind) ?? ownAnt(4 - ind) : nil
         guard let antiphonLocation = oAntiphon ?? divinoAfflatuAnt ?? mergedAnt(ind) ?? mergedAnt(4 - ind) else { return nil }
         func antiphon(_ resolver: SectionResolver) -> String? {
-            resolver.resolve(path: antiphonLocation.path, section: antiphonLocation.section)
+            let resolver = epiphanySunday != nil ? (resolver.isEnglish ? todaysEnglishResolver ?? resolver : todaysResolver) : resolver
+            return resolver.resolve(path: antiphonLocation.path, section: antiphonLocation.section)
                 .split(separator: "\n", omittingEmptySubsequences: false).first
                 .map { String($0).components(separatedBy: ";;").first ?? String($0) }
         }
@@ -2295,7 +2326,11 @@ public struct HourAssembler {
         } else {
             name = dayOfWeek == 0 ? "Dominica" : "Feria"
         }
-        if weekName.hasPrefix("Nat") {
+        // `horascommon.pl:2323-2331`: Christmas and Epiphany's own names only for a version
+        // matching `/monastic|196/`, so not before 1955: the Sunday commemorated at the
+        // Epiphany octave day's second Vespers has the ferial versicle (13 January 2029).
+        if resolver.context.editio == .e1954 {
+        } else if weekName.hasPrefix("Nat") {
             name = (day >= 6 && day < 13) ? "Epi" : "Nat"
         } else if weekName.range(of: "^Epi[01]", options: .regularExpression) != nil, day < 14 {
             name = "Epi"
@@ -3467,8 +3502,19 @@ public struct HourAssembler {
             let numberedLocation = resolvedLocation(
                 office: office, communeReference: communeReference, section: "Ant Vespera \(ind)", resolver: resolver, weekName: macroContext.weekName
             )
+            // `getseant` (`specials.pl:594-601, 622-634`): before the psalter, a Septuagesima or
+            // Sexagesima feria takes the Magnificat antiphon the transfer table's `seant` entry
+            // names, a Gospel antiphon displaced from its own day (*Semen est*, Thursday 28
+            // February 2030).
+            let seantLoc: (path: String, section: String)? = {
+                guard context.editio == .e1954, macroContext.year > 0,
+                    office.range(of: "Tempora/Quadp[12]", options: .regularExpression) != nil,
+                    let file = calendar.scriptureAntiphonTransfer(day: macroContext.day, month: macroContext.month, year: macroContext.year)
+                else { return nil }
+                return resolver.sectionExists(path: "Tempora/\(file)", section: "Ant 3") ? ("Tempora/\(file)", "Ant 3") : nil
+            }()
             let majorSpecialLoc = majorSpecialAntLocation(ind: ind, dayOfWeek: macroContext.dayOfWeek, resolver: resolver)
-            return oAntiphonLoc ?? monthdayLoc ?? plainLocation ?? swappedIndexLoc ?? numberedLocation ?? majorSpecialLoc
+            return oAntiphonLoc ?? monthdayLoc ?? plainLocation ?? swappedIndexLoc ?? numberedLocation ?? seantLoc ?? majorSpecialLoc
         }
         if let location = antiphonLocation(resolver) {
             let englishLocation = englishResolver.flatMap(antiphonLocation) ?? location

@@ -95,6 +95,16 @@ extension Commemorations {
         var commemoentries = withoutMinorTempora(
             runnersUp(day: day, month: month, year: year, winnerPath: todayResult.winningPath, ind: 3, keepSimplex: true), winner: todayResult
         ).filter { $0.path != droppedSaint }
+        // The same for the day's first saint when the temporal office wins (`$sname` is
+        // cleared whoever wins): the vigil of the Epiphany under the Holy Name on Sunday
+        // 5 January 2025 is not commemorated at Vespers.
+        if !todayResult.sanctoralWins,
+            let first = calendar.candidates(day: day, month: month, year: year).first.map({ context.rite.adjusted("Sancti/\($0)", latin: corpus) })
+        {
+            commemoentries.removeAll { entry in
+                entry.path == first && (has(rule(entry.path), "No secunda Vespera") || has(rankLine(entry.rank), "vigilia"))
+            }
+        }
         var comrank = commemoentries.first?.rank.numericPrecedence ?? 0
 
         let cwinnerResult = tomorrowResult
@@ -332,6 +342,21 @@ extension Commemorations {
                 ccind += 1
                 let base = has(entry.rank.title, "Dominic") || entry.path.hasSuffix("01-05") ? 7000 : entry.rank.numericPrecedence * 1000
                 keyed.append((10000 - base + Double(ccind), entry))
+                // `:500-570`, "add commemorated from commemo": the commemorated office's own
+                // commemoration, as for the concurrent office (the Sunday's octave of St
+                // Joseph at the first Vespers of Ss. Philip and James, 30 April 2039).
+                if office.winningRank.numericPrecedence < 6 || has(officeWeek, "Pasc[07]"),
+                    !has(rule(office.winningPath), "no commemoratio"),
+                    let own = winnersOwnCommemoration(
+                        office: OccurrenceResult(sanctoralWins: entry.path.hasPrefix("Sancti"), winningPath: entry.path, winningRank: entry.rank, isSunday: false),
+                        vespera: cv, octvespera: octvespera, resolver: resolver
+                    )
+                {
+                    ccind += 1
+                    let key: Double = has(own.heading, "Dominic[aæ]") ? 3000
+                        : has(own.heading, "O[ckt]t[aá]") ? Double(ccind) + 7900 : Double(ccind) + 9900
+                    keyed.append((key, own.commemoration))
+                }
             }
         }
         // `sort keys %cc` sorts as strings; the keys here are all four-digit numbers.

@@ -95,6 +95,7 @@ public enum TransferResolver {
         (try? dateKeyRegex.wholeMatch(in: field)) != nil
     }
 
-    /// `Hy` keys are the hymn shifts (`Directorium.pm:333-361`).
-    private nonisolated(unsafe) static let dateKeyRegex = /(?:Hy)?\d{2}-\d{2}/
+    /// `Hy` keys are the hymn shifts (`Directorium.pm:333-361`), `seant` the Septuagesima
+    /// and Sexagesima Magnificat antiphons (`getseant`).
+    private nonisolated(unsafe) static let dateKeyRegex = /(?:Hy|seant)?\d{2}-\d{2}/
 }
