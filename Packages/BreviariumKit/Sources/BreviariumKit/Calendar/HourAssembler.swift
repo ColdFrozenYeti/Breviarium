@@ -239,13 +239,8 @@ public struct HourAssembler {
         // (`horascommon.pl:297-305`, the Office of the Dead "from 1911 to 1959"): Sunday 1
         // November 2026 ends with its *Special Completorium*.
         if context.editio == .e1954, hour == .completorium, officium == .diei, context.rite == .romanus {
-            let tomorrow = Computus.addDays(1, day: day, month: month, year: year)
             let allSouls = "Sancti/11-02"
-            // Whenever tomorrow is All Souls': 2 November unless a Sunday, else Monday 3
-            // November (`:330-335`, All Saints yields its Compline unless on a Saturday).
-            // Tuesday 1 November 2044 and Sunday 2 November 2025 end with it too.
-            let tomorrowWeekday = Computus.dayOfWeek(day: tomorrow.day, month: tomorrow.month, year: tomorrow.year)
-            if tomorrow.month == 11, (tomorrow.day == 2 && tomorrowWeekday != 0) || (tomorrow.day == 3 && tomorrowWeekday == 1),
+            if Self.isEveOfAllSouls(day: day, month: month, year: year),
                 resolver.sectionExists(path: allSouls, section: "Special Completorium"),
                 let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: allSouls))
             {
@@ -977,6 +972,16 @@ public struct HourAssembler {
         }
         guard named, let star = hymn.firstIndex(of: "*") else { return hymn }
         return String(hymn[..<star]) + dox
+    }
+
+    /// Whether tomorrow is All Souls' day, before 1955: 2 November unless a Sunday, else
+    /// Monday 3 November. Its Compline is then All Souls' (`horascommon.pl:297-305`,
+    /// `:330-335`: All Saints yields its Compline unless on a Saturday): Tuesday 1
+    /// November 2044 and Sunday 2 November 2025 end with it.
+    static func isEveOfAllSouls(day: Int, month: Int, year: Int) -> Bool {
+        let tomorrow = Computus.addDays(1, day: day, month: month, year: year)
+        let weekday = Computus.dayOfWeek(day: tomorrow.day, month: tomorrow.month, year: tomorrow.year)
+        return tomorrow.month == 11 && ((tomorrow.day == 2 && weekday != 0) || (tomorrow.day == 3 && weekday == 1))
     }
 
     /// `specials.pl:106-118`: before 1955, an hour whose *Incipit* is omitted (the

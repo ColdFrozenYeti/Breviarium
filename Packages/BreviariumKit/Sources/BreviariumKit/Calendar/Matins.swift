@@ -1206,8 +1206,10 @@ extension HourAssembler {
         // day whose own Scripture begins a book puts the transferred incipit first and the
         // day's own lessons after it (Micheas, then Nahum, 23 November 2026).
         if context.editio == .e1954, nocturn == 1, num <= 3, !has(office, "C12"), var file = matins.scriptureTransfer,
-            file.hasSuffix("~B"), matins.initia, let scriptura = matins.scriptura
+            file.hasSuffix("~B"), matins.initia, let scriptura = matins.scriptura ?? (office.hasPrefix("Tempora") ? office : nil)
         {
+            // `%winit = %w` when the winner has lessons of its own (`:1692-1696`): a feria
+            // reads its month's week through the merge (Friday 1 December 2028).
             file = file.replacingOccurrences(of: "~[ABR]$", with: "", options: .regularExpression)
             let pieces = file.split(separator: "~").map(String.init)
             var lim = 1, start = 2
@@ -1298,7 +1300,10 @@ extension HourAssembler {
         // `Sancti/07-16sab`, has only "Special Benedictio" in its own.
         if has(rule, "Special Lectio \(requested)\\b") || has(matins.communeRule, "Special Lectio \(requested)\\b") {
             let c10 = "Commune/C10"
-            if let marian = section(c10, String(format: "Lectio M%02d", matins.month)) {
+            // `getC10readingname` (`:715-720`): before 1960, within the octave of Our Lady's
+            // Nativity, St Bernard's `Lectio M101` (Saturday 9 September 2028).
+            let inNativityOctave = context.editio == .e1954 && context.rite == .romanus && matins.month == 9 && matins.day > 8 && matins.day < 15
+            if let marian = section(c10, inNativityOctave ? "Lectio M101" : String(format: "Lectio M%02d", matins.month)) {
                 text = marian
                 // DO replaces only the lesson: the Dominican responsory after it is still
                 // the lesson source's (the feria's *Misit Dóminus*, 14 November 2026).
