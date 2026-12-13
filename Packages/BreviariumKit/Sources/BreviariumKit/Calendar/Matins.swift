@@ -690,7 +690,8 @@ extension HourAssembler {
         var open: (latin: String, english: String?)?
         for index in psalmIndices where index < latin.count {
             let latinEntry = entry(latin[index], english: false)
-            let englishAntiphon = english.flatMap { index < $0.count ? entry($0[index], english: true).antiphon : nil }.flatMap { $0.isEmpty ? nil : $0 }
+            let englishEntry = english.flatMap { index < $0.count ? entry($0[index], english: true) : nil }
+            let englishAntiphon = englishEntry.flatMap { $0.antiphon.isEmpty ? nil : $0.antiphon }
             if latinEntry.antiphon == "_" {
                 // DO's empty antiphon ("Ant. .", a `_` where DO's data means an antiphon,
                 // `docs/rubrics-op1962.md` §8): the last one closes, none is shown.
@@ -706,7 +707,17 @@ extension HourAssembler {
             }
             for (offset, psalm) in latinEntry.psalms.enumerated() {
                 psalmNumber += 1
-                let (title, content) = psalmUnits(number: psalm, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver)
+                // DO reads the English column's psalms from the English file's own list
+                // (`columnsel`). Where that list differs, DO's English is wrong (Psalm 8 for
+                // 6 at the Patronage of St Joseph, 22 April 2026): the audit reproduces it,
+                // the app keeps the Latin's psalm.
+                var englishNumber: String?
+                if !SectionResolver.correctsDOErrors, let list = englishEntry?.psalms, offset < list.count, list[offset] != psalm {
+                    englishNumber = list[offset]
+                }
+                let (title, content) = psalmUnits(
+                    number: psalm, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver, englishNumber: englishNumber
+                )
                 var psalmContent = content
                 // `horasscripts.pl:664`: Psalm 94 as a nocturn psalm (Epiphany) repeats its
                 // antiphon at each `$ant` of the file.
@@ -986,6 +997,10 @@ extension HourAssembler {
         /// when the lesson falls back to it (`:958-968`, `%w = %scriptura`). Its
         /// `Responsory<n> 1960` comes first.
         var hashPath: String? = nil
+        /// A transferred lesson's own responsory (`tferifile`), and its number there.
+        /// It sits in `%w` under the lesson's number, so the winner's own responsory of
+        /// that number still comes first (`:1294-1301`; 27 November 2026).
+        var transferred: (path: String, number: Int)? = nil
     }
 
     func lectioSource(_ requested: Int, matins: MatinsDay, resolver: SectionResolver) -> LectioSource {
@@ -1299,7 +1314,7 @@ extension HourAssembler {
                 has(rule, "Initia cum Responsory") || has(resolver.resolveRank(path: path), "Dominica")
                     || (resolver.sectionExists(path: path, section: "Scriptura") && has(resolver.resolve(path: path, section: "Scriptura"), "Dominica"))
             {
-                return LectioSource(text: text ?? "", responsoryPath: path, responsoryNumber: lesson, hashPath: hashPath)
+                return LectioSource(text: text ?? "", responsoryPath: nil, responsoryNumber: num, hashPath: hashPath, transferred: (path, lesson))
             }
             source = office
         }
@@ -1361,7 +1376,14 @@ extension HourAssembler {
         }
         let heading = resolver.resolve(path: "Psalterium/Common/Translate", section: "Commemoratio").trimmingCharacters(in: .whitespacesAndNewlines)
         if homilyflag == 9, let commemoratio, let first = section(commemoratio, "Lectio1") {
-            let name = rankFields.first ?? ""
+            // `$tro{Rank}` is read in the column's language (`columnsel`): a rank with no
+            // name of its own takes the file's `[Officium]`, so English shows its own title.
+            var name = resolver.resolveRank(path: commemoratio).components(separatedBy: ";;").first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if name.isEmpty, resolver.sectionExists(path: commemoratio, section: "Officium") {
+                name = resolver.resolve(path: commemoratio, section: "Officium").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if name.isEmpty { name = rankFields.first ?? "" }
             result = ("!\(heading): \(name)\n" + first, commemoratio)
             lastHash = commemoratio
         }
@@ -1503,7 +1525,8 @@ extension HourAssembler {
             // clears the text, then `$na = 91`).
             found = find(matins.office, "Responsory91")
         } else {
-            found = find(matins.office, name) ?? find(source.responsoryPath, name) ?? (roman1960 ? find(matins.commune, name) : nil)
+            found = find(matins.office, name) ?? source.transferred.flatMap { find($0.path, "Responsory\($0.number)") }
+                ?? find(source.responsoryPath, name) ?? (roman1960 ? find(matins.commune, name) : nil)
         }
         if found == nil {
             let winnerName = matins.office.contains("C9") && number == 9 ? "Responsory91" : name

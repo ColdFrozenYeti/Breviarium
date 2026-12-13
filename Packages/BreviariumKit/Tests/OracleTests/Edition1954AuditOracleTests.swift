@@ -36,12 +36,31 @@ private func edition1954BilingualReport(
             while y == year {
                 let date = String(format: "%04d-%02d-%02d", y, month, day)
                 if offset % auditStride == 0, let text = archive["\(year)/\(date)_priest\(priest ? "Y" : "N")_bilingual.tsv"] {
-                    let (assembled, title) = assembleDayHour(
-                        hour, day: day, month: month, year: y, priest: priest, bundle: bundle, corpus: corpus, english: english,
-                        calendar: calendar, officium: officium, rite: .romanus, editio: .e1954
-                    )
+                    func assemble() -> (Hour?, String?) {
+                        assembleDayHour(
+                            hour, day: day, month: month, year: y, priest: priest, bundle: bundle, corpus: corpus, english: english,
+                            calendar: calendar, officium: officium, rite: .romanus, editio: .e1954
+                        )
+                    }
+                    let (assembled, title) = assemble()
+                    let label = date + (priest ? " priest" : "")
                     if let assembled {
-                        report.add(hour: assembled, rows: withoutMartyrology(OracleFixture.rows(text)), title: title, date: date + (priest ? " priest" : ""))
+                        let rows = withoutMartyrology(OracleFixture.rows(text))
+                        var single = DayHourAuditReport()
+                        single.add(hour: assembled, rows: rows, title: title, date: label)
+                        // As in the Dominican audit: a page that differs only by a correction of
+                        // DO's data (`SectionResolver.correctsDOErrors`) must match DO exactly
+                        // with the corrections off (the Patronage of St Joseph's English psalm).
+                        var corrected = false
+                        if !single.text.isEmpty {
+                            let (uncorrected, uncorrectedTitle) = SectionResolver.$correctsDOErrors.withValue(false) { assemble() }
+                            if let uncorrected {
+                                var check = DayHourAuditReport()
+                                check.add(hour: uncorrected, rows: rows, title: uncorrectedTitle, date: label)
+                                corrected = check.text.isEmpty
+                            }
+                        }
+                        if corrected { report.daysChecked += 1 } else { report.merge(single) }
                     } else {
                         report.failedToAssemble.append(date)
                     }
