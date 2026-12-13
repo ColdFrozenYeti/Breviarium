@@ -4276,3 +4276,39 @@ upright), *Epistolella* repeated above its reference, and three *Amen*s without 
 stop. `rubrics-ambrosian-compline.md` §2 records each rule. The Ambrosian tests pass.
 The user then confirmed both editorial choices: no accents added to the written-out prayers,
 and the *Glória Patri*'s asterisks where the Roman office puts them.
+
+## 2.0 Beta 1: the 1954 office
+
+### M0–M6 in progress (12–13 December 2026)
+
+The plan (`2.0_Beta_1_plan.md`) was approved on 12 December 2026. M0 and M1
+(`rubrics-da1954.md`) were done that day, then M3 (the `Editio` in the Kit, 1962
+unchanged), M2 (the 1954 fixtures, 402 MB) and most of M4–M6.
+
+On 13 December every hour, Matins included, passed DO for every day of 2026 and 2028 and
+the 2044 hold-out, and for 2029 and 2038 at every seventh day. What those years brought
+in, all under 1954 unless noted:
+- **Matins**: the Te Deum on a simplex and in the octaves of Corpus Christi and the Sacred
+  Heart; the Paschal Sunday nocturns' own antiphons; the Scripture transfers
+  (`resolveitable`), with a transferred lesson's responsory yielding to the winner's
+  (27 November 2026) and otherwise taken from the occurring Scripture (12 February 2044);
+  a commemorated vigil's heading in the column's language; St Bernard's lesson for Our
+  Lady's Saturday in the Nativity octave (9 September 2028); a doubled Latin *Glória
+  Patri* paired with the English's one (21 May 2044).
+- **Calendar**: in a leap year January and early February come from the next letter's
+  and the next Easter date's transfer files (`Directorium.pm:154-161`; the sixth Sunday
+  after Epiphany on 13 February 2044), shared with 1962 and the Order; St Matthias' vigil
+  off 23 February in a leap year; a saint transferred away leaves a I. classis temporal
+  office no other saint (2 July 2038).
+- **Vespers and Compline**: the hymn doxology follows the evening's commemoration (11
+  June 2029); tomorrow's weekday only for tomorrow's own files (St Liborius, 22 July
+  2044); the winner's Commune for a commemorated office's conditions (29 July 2033);
+  All Souls' Compline on every eve of All Souls' (1 November 2044).
+- **DO's data**: the English psalm list of the Patronage of St Joseph names Psalm 8 where
+  the Latin has 6. The app keeps the Latin's psalm; the audit accepts the page because it
+  matches DO with the correction off, as the Dominican audit does.
+
+Oracle audits gained seven 1954 jobs (the day hours in two, Matins in four, the 2044
+hold-out). The Pius XII psalter, the Little Office, the Office of the Dead and the
+Martyrology under 1954 join when they pass.
+
