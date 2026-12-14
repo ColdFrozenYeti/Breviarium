@@ -103,10 +103,13 @@ public enum Kalendarium {
         (#"\bEvangelistæ\b"#, "Evang."),
     ]
 
-    /// `"III. classis"` as `"III"`; any other rank line as it is.
+    /// `"III. classis"` as `"III"`, and the Easter and Pentecost octaves' `"Dies Octavæ I.
+    /// classis"` as `"I"`; any other rank line as it is.
     static func classis(of line: String?) -> String? {
         guard let line, !line.isEmpty else { return nil }
-        if line.hasSuffix(". classis") { return String(line.dropLast(". classis".count)) }
+        if line.hasSuffix(". classis") {
+            return line.dropLast(". classis".count).split(separator: " ").last.map(String.init)
+        }
         return line
     }
 

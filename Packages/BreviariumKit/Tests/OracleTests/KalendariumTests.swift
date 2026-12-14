@@ -75,6 +75,13 @@ func kalendariumMatchesTheEngine(_ year: Int, _ m: Int, _ rite: Rite) {
     #expect(entry(25, 4, 2038)?.color == .white)
     // Gaudete Sunday is rose, as in the calendar dots.
     #expect(entry(13, 12, 2026)?.color == .rose)
+    // The Advent Ember days and the ferias from 17 December are of the II class (1.7.1).
+    #expect(entry(15, 12, 2026)?.classis == "III")
+    #expect(entry(16, 12, 2026)?.classis == "II")
+    #expect(entry(17, 12, 2026)?.classis == "II")
+    // An Easter octave day is *Dies Octavæ I. classis*: the column shows its class.
+    #expect(entry(6, 4, 2026)?.titleBlock.classisLine == "Dies Octavæ I. classis")
+    #expect(entry(6, 4, 2026)?.classis == "I")
 }
 
 /// Names in the abbreviations of an Ordo.

@@ -45,6 +45,16 @@ Fractional sub-grades (e.g. `1.1`, `2.99`, `4.9`) exist purely for fine-grained
 precedence *comparison* between offices of the same nominal grade — they round down to
 the same display name as their integer floor.
 
+The table is not the whole rank line, though (fixed 2026-12-14, after 16-19 December
+2026 showed as III. classis): DO's `rankname` (`horascommon.pl:1930-2031`) sets some
+ranks by the day, as the Codex Rubricarum does (n. 15 for the ferias), and
+`RankDisplayName1960.name(title:rank:…)` ports it. The Ember days, whose `4.9` the table
+alone reads as III, and the ferias from 17 to 23 December are **II. classis**; the
+days of the Easter and Pentecost octaves are *Dies Octavæ I. classis*; the Vigil of the
+Ascension is II. classis and that of Pentecost I. classis; Our Lady on Saturday is IV.
+classis. Only the rank line changes: precedence still compares the numbers above.
+`rankLineFullRangeAudit` checks the line against DO on every date 2025-2040.
+
 ### The comparison
 
 The core decision (`horascommon.pl:471-505`):

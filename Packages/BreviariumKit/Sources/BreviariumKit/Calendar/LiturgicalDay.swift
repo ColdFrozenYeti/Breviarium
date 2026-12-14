@@ -115,7 +115,11 @@ public struct LiturgicalCalendarEngine {
 
     private static func liturgicalDay(day: Int, month: Int, year: Int, occurrence: OccurrenceResult, titleSuffix: String) -> LiturgicalDay {
         let title = occurrence.winningRank.title
-        let rankDisplayName = RankDisplayName1960.name(for: occurrence.winningRank.numericPrecedence)
+        let rankDisplayName = RankDisplayName1960.name(
+            title: title, rank: occurrence.winningRank.numericPrecedence, winner: occurrence.winningPath,
+            communeIsC10: occurrence.winningPath.contains("C10") || occurrence.winningRank.communeReference.contains("C10"),
+            day: day, month: month, year: year
+        )
         let color = LiturgicalColorClassifier.classify(title: title)
 
         let titleBlock = TitleBlock(
