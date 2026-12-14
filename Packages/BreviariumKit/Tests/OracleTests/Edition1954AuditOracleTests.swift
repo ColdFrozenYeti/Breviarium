@@ -92,10 +92,24 @@ private func edition1954BeaProblems(
                     hour, day: day, month: month, year: y, priest: false, bundle: bundle, corpus: corpus, english: nil,
                     calendar: calendar, officium: officium, rite: .romanus, editio: .e1954
                 )
-                if let assembled {
+                if var assembled {
                     daysChecked += 1
                     var found = latinContentMisses(hour: assembled, rows: [BilingualRow(latin: text, english: "")])
                         .map { "[\($0.0)] \($0.1.prefix(auditPrefix))" }
+                    // A page that differs only by the app's own departures (`HourAssembler.iubeAsSaid`)
+                    // must match DO exactly with them off, as in the bilingual audit.
+                    if !found.isEmpty {
+                        let (uncorrected, _) = SectionResolver.$correctsDOErrors.withValue(false) {
+                            assembleDayHour(
+                                hour, day: day, month: month, year: y, priest: false, bundle: bundle, corpus: corpus, english: nil,
+                                calendar: calendar, officium: officium, rite: .romanus, editio: .e1954
+                            )
+                        }
+                        if let uncorrected {
+                            let misses = latinContentMisses(hour: uncorrected, rows: [BilingualRow(latin: text, english: "")])
+                            if misses.isEmpty { found = []; assembled = uncorrected }
+                        }
+                    }
                     let expected = dayHourFixturePsalms(text)
                     let actual = dayHourRenderedPsalms(assembled)
                     if expected.count != actual.count {

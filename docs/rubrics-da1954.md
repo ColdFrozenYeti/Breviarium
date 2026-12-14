@@ -262,6 +262,14 @@ unreachable, and no version test points at it. The oracle audits (M2) will find 
   plan): yes.
 - **The 1954 calendar** is a second flattened chain, `1570…1954`, not a reuse of 1960's.
 - **No change to the conditional evaluator.** Its only version knowledge is the string.
+- **Iube, domne / Iube, Dómine** (decided by the user, 14 December 2026, after trying the
+  beta on the phone): the one place the 1954 office departs from DO. DO's `[Jube domne]`
+  gives the rubric *Extra Chorum, quando ab uno tantum recitatur Officium dicitur: Iube,
+  Dómine…* (`Rubricae.txt` `[Jube]`, with no English) and then *Iube, domne* whoever prays.
+  The app leaves the rubric out and follows it: *Iube, domne* with the priest switch on,
+  *Iube, Dómine* with it off (`HourAssembler.iubeAsSaid`: Matins, Prime, Compline). The
+  oracle audits turn it off through `SectionResolver.correctsDOErrors`. The 1962 office
+  keeps *Iube, Dómine* always, as the 1960 rubrics and DO have it.
 
 ## Appendix: every differing `$version` test
 
