@@ -147,36 +147,42 @@ jobs:
           - name: dominican office of the dead
             filter: "dominicanVotiveAudit"
             votives: C9
-          # 2.0 Beta 1: the 1954 office (`Divino Afflatu - 1954`), every hour, Vulgate
-          # psalter, and its 2044 hold-out. Matins takes about 6 minutes a year, the other
-          # hours together about 2. The Pius XII psalter, the Little Office and the Office
-          # of the Dead join when they pass (docs/2.0_Beta_1_plan.md).
+          # 2.0 Beta 1: the 1954 office (`Divino Afflatu - 1954`), every hour in both
+          # psalters, its 2044 hold-out and Martyrology, and its Little Office and Office
+          # of the Dead. Matins takes about 6 minutes a year, the other hours together
+          # about 2 (docs/2.0_Beta_1_plan.md).
           - name: 1954 day hours 2025-2032
-            filter: "edition1954FullRangeAudit"
+            filter: "edition1954FullRangeAudit|edition1954FullRangeBeaAudit"
             hours: Vespera,Completorium,Tertia,Sexta,Nona,Prima,Laudes
             years: 2025-2032
           - name: 1954 day hours 2033-2040
-            filter: "edition1954FullRangeAudit"
+            filter: "edition1954FullRangeAudit|edition1954FullRangeBeaAudit"
             hours: Vespera,Completorium,Tertia,Sexta,Nona,Prima,Laudes
             years: 2033-2040
           - name: 1954 matins 2025-2028
-            filter: "edition1954FullRangeAudit"
+            filter: "edition1954FullRangeAudit|edition1954FullRangeBeaAudit"
             hours: Matutinum
             years: 2025-2028
           - name: 1954 matins 2029-2032
-            filter: "edition1954FullRangeAudit"
+            filter: "edition1954FullRangeAudit|edition1954FullRangeBeaAudit"
             hours: Matutinum
             years: 2029-2032
           - name: 1954 matins 2033-2036
-            filter: "edition1954FullRangeAudit"
+            filter: "edition1954FullRangeAudit|edition1954FullRangeBeaAudit"
             hours: Matutinum
             years: 2033-2036
           - name: 1954 matins 2037-2040
-            filter: "edition1954FullRangeAudit"
+            filter: "edition1954FullRangeAudit|edition1954FullRangeBeaAudit"
             hours: Matutinum
             years: 2037-2040
           - name: 1954 2044 hold-out
-            filter: "edition1954Holdout2044"
+            filter: "edition1954Holdout2044|edition1954Martyrology"
+          - name: 1954 little office
+            filter: "edition1954VotiveAudit"
+            votives: C12
+          - name: 1954 office of the dead
+            filter: "edition1954VotiveAudit"
+            votives: C9
     name: audits (${{ matrix.name }})
     # Pinned (12 November 2026): ubuntu-latest moved to 26.04, where
     # setup-swift fails with "Unsupported Linux platform".
