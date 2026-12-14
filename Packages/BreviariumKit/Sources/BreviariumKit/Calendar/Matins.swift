@@ -1209,9 +1209,11 @@ extension HourAssembler {
         }
         // `resolveitable`'s other branch (`:1683-1716`), before 1955: a "before" transfer on a
         // day whose own Scripture begins a book puts the transferred incipit first and the
-        // day's own lessons after it (Micheas, then Nahum, 23 November 2026).
+        // day's own lessons after it (Micheas, then Nahum, 23 November 2026). The Office of
+        // the Dead has lessons of its own, so Job's follow the incipit there (`%winit = %w`).
         if context.editio == .e1954, nocturn == 1, num <= 3, !has(office, "C12"), var file = matins.scriptureTransfer,
-            file.hasSuffix("~B"), matins.initia, let scriptura = matins.scriptura ?? (office.hasPrefix("Tempora") ? office : nil)
+            file.hasSuffix("~B"), matins.initia,
+            let scriptura = has(office, "C9$") ? office : matins.scriptura ?? (office.hasPrefix("Tempora") ? office : nil)
         {
             // `%winit = %w` when the winner has lessons of its own (`:1692-1696`): a feria
             // reads its month's week through the merge (Friday 1 December 2028).
