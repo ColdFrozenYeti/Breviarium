@@ -17,18 +17,18 @@ The app computes the office itself for any date, set like a printed book, with e
 colour themes and six typefaces. It is fully offline (no account, no tracking, no data
 collected) and free software under the GPL.
 
-On the App Store it will be **Breviarium 1962: Divine Office**: 1.7 is the version
-prepared for its first release (see *Installing*). With the release that brings the 1954
-office it becomes **Breviarium: Traditional Office**, covering both editions.
+It is on the App Store (see *Installing*). With the release that brings the 1954 office
+its store name becomes **Breviarium: Traditional Office**, covering both editions.
 
-## Status: 1.7
+## Status: 2.0 Beta 1
 
-1.7 is built for the **iPhone Duo**: it fills the open screen, and held on its side it
-opens into two pages like a book, with the Latin and the English facing each other. It
-also adds a tenth app icon (*Thea*), *Keep screen awake*, and the dark Northumberland
-icons on a Dark Home Screen.
+**1.7 is closed and on the App Store.** It is built for the **iPhone Duo**: it fills the
+open screen, and held on its side it opens into two pages like a book, with the Latin and
+the English facing each other. It also adds a tenth app icon (*Thea*), *Keep screen
+awake*, and the dark Northumberland icons on a Dark Home Screen.
 
-**In progress: 2.0 Beta 1**, the 1954 office
+**2.0 Beta 1, the 1954 office**, is complete in its pull request, waiting only for the
+store listing and the pass on the phone
 ([plan](docs/2.0_Beta_1_plan.md), [status](docs/2.0_Beta_1_handoff.md)). A new *Editio*
 row under *Romanus* chooses *1962* or *1954*. The 1954 edition has everything the 1962
 one has: every hour with its octaves, vigils and first Vespers, the Little Office, the
@@ -74,21 +74,20 @@ How each hour is put together: [Vespers](docs/rubrics-1960-vespers.md),
 
 ## Roadmap
 
-![Roadmap: the alpha to 1.6 released; next, 1.7, the iPhone Duo and the first App Store release; in progress, 2.0 Beta 1, the 1954 office; then 2.0](docs/images/roadmap.svg)
+![Roadmap: the alpha to 1.7 released, 1.7 on the App Store; 2.0 Beta 1, the 1954 office, complete; then 2.0](docs/images/roadmap.svg)
 
 The road to 1.0 is in [`docs/roadmap.md`](docs/roadmap.md), and the road to 2.0 in
 [`docs/roadmap-2.0.md`](docs/roadmap-2.0.md): the 1954 office (the *Divino Afflatu*
-rubrics, as before the 1955 reform) as 2.0 Beta 1, now in progress; then votive offices
+rubrics, as before the 1955 reform) as 2.0 Beta 1, now complete; then votive offices
 where the rubrics permit (Beta 2), the Ambrosian Office of the Dead and Little Office, and the full
 Ambrosian office once a complete source is available, with Church of Ambrose's help. The
 Monastic office is a *maybe, later*.
 
 ## Installing
 
-- **The App Store** (once 1.7 is released there): *Breviarium 1962: Divine Office*
-  (*Breviarium: Traditional Office* from the release with the 1954 office), for
-  iPhone, iPad and iPhone Duo with iOS 26 or later. This will be the normal way to
-  install it.
+- **The App Store** (*Breviarium: Traditional Office* from the release with the 1954
+  office), for iPhone, iPad and iPhone Duo with
+  iOS 26 or later. This is the normal way to install it.
 - **TestFlight**, for trying a version before its release, by invitation.
 - **Sideloading**, the fallback, with no Apple account beyond a free Apple ID:
   1. get an unsigned `.ipa` from the
