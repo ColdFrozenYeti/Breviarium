@@ -51,13 +51,19 @@ private func edition1954BilingualReport(
                         // As in the Dominican audit: a page that differs only by a correction of
                         // DO's data (`SectionResolver.correctsDOErrors`) must match DO exactly
                         // with the corrections off (the Patronage of St Joseph's English psalm).
+                        // The same for the app's own departure, the 1954 *Iube* (`HourAssembler.iubeAsSaid`),
+                        // alone or with the corrections.
                         var corrected = false
                         if !single.text.isEmpty {
-                            let (uncorrected, uncorrectedTitle) = SectionResolver.$correctsDOErrors.withValue(false) { assemble() }
-                            if let uncorrected {
-                                var check = DayHourAuditReport()
-                                check.add(hour: uncorrected, rows: rows, title: uncorrectedTitle, date: label)
-                                corrected = check.text.isEmpty
+                            for correcting in [true, false] where !corrected {
+                                let (uncorrected, uncorrectedTitle) = HourAssembler.$saysIubeAsSaid.withValue(false) {
+                                    SectionResolver.$correctsDOErrors.withValue(correcting) { assemble() }
+                                }
+                                if let uncorrected {
+                                    var check = DayHourAuditReport()
+                                    check.add(hour: uncorrected, rows: rows, title: uncorrectedTitle, date: label)
+                                    corrected = check.text.isEmpty
+                                }
                             }
                         }
                         if corrected { report.daysChecked += 1 } else { report.merge(single) }
@@ -96,10 +102,10 @@ private func edition1954BeaProblems(
                     daysChecked += 1
                     var found = latinContentMisses(hour: assembled, rows: [BilingualRow(latin: text, english: "")])
                         .map { "[\($0.0)] \($0.1.prefix(auditPrefix))" }
-                    // A page that differs only by the app's own departures (`HourAssembler.iubeAsSaid`)
-                    // must match DO exactly with them off, as in the bilingual audit.
+                    // A page that differs only by the app's own 1954 *Iube* (`HourAssembler.iubeAsSaid`)
+                    // must match DO exactly with it off, as in the bilingual audit.
                     if !found.isEmpty {
-                        let (uncorrected, _) = SectionResolver.$correctsDOErrors.withValue(false) {
+                        let (uncorrected, _) = HourAssembler.$saysIubeAsSaid.withValue(false) {
                             assembleDayHour(
                                 hour, day: day, month: month, year: y, priest: false, bundle: bundle, corpus: corpus, english: nil,
                                 calendar: calendar, officium: officium, rite: .romanus, editio: .e1954

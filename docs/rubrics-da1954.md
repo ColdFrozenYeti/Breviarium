@@ -268,8 +268,8 @@ unreachable, and no version test points at it. The oracle audits (M2) will find 
   Dómine…* (`Rubricae.txt` `[Jube]`, with no English) and then *Iube, domne* whoever prays.
   The app leaves the rubric out and follows it: *Iube, domne* with the priest switch on,
   *Iube, Dómine* with it off (`HourAssembler.iubeAsSaid`: Matins, Prime, Compline). The
-  oracle audits turn it off through `SectionResolver.correctsDOErrors`. The 1962 office
-  keeps *Iube, Dómine* always, as the 1960 rubrics and DO have it.
+  oracle audits turn it off (`HourAssembler.saysIubeAsSaid`) to check the rest against
+  DO. The 1962 office keeps *Iube, Dómine* always, as the 1960 rubrics and DO have it.
 
 ## Appendix: every differing `$version` test
 

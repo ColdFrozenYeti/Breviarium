@@ -82,9 +82,12 @@ public struct HourAssembler {
             marked = assembleUnmarked(hour, day: day, month: month, year: year, priest: priest, officium: officium).map(InlineRubrics.marking)
         }
         var responded = hour == .completorium && context.rite != .ambrosianus ? marked.map(Self.complineResponses) : marked
-        if context.editio == .e1954, SectionResolver.correctsDOErrors { responded = responded.map { Self.iubeAsSaid($0, priest: priest) } }
+        if context.editio == .e1954, Self.saysIubeAsSaid { responded = responded.map { Self.iubeAsSaid($0, priest: priest) } }
         return context.editio == .e1954 ? responded.map { $0.mappingLatin(LatinOrthography.divinoAfflatuSpelling) } : responded
     }
+
+    /// Off in the oracle audits only (`iubeAsSaid`).
+    @TaskLocal public static var saysIubeAsSaid = true
 
     /// The 1954 *Iube* as it is said (decided by the user on 14 December 2026, after trying
     /// 2.0 Beta 1 on the phone): DO's `[Jube domne]` (`Prayers.txt`) opens with the rubric
@@ -92,8 +95,8 @@ public struct HourAssembler {
     /// benedícere…* (`Rubricae.txt` `[Jube]`), which has no English, and then gives *Iube,
     /// domne* whoever prays. The app leaves the rubric out and follows it instead: *Iube,
     /// domne* with a priest or deacon present, *Iube, Dómine* without. Compline, Prime's
-    /// short lesson and Matins' lessons. A departure from DO, so the oracle audit turns it
-    /// off with `SectionResolver.correctsDOErrors`, as it does the Dominican corrections.
+    /// short lesson and Matins' lessons. A departure from DO, so the oracle audits turn it
+    /// off (`saysIubeAsSaid`) to prove a page differs from DO only by it.
     static func iubeAsSaid(_ hour: Hour, priest: Bool) -> Hour {
         func isIubeRubric(_ unit: Unit) -> Bool {
             if case .rubric(let text, _) = unit { return text.hasPrefix("Extra Chorum, quando ab uno tantum") }
