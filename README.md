@@ -5,6 +5,9 @@ Office as it was prayed before the reform of 1970:
 
 - the **Roman office** under the 1960 rubrics (*Breviarium Romanum*, 1962), with the
   Universal Calendar, the Vulgate psalter or the Pius XII psalter;
+- from 2.0 Beta 1, the **Roman office of 1954**, under the *Divino Afflatu* rubrics as
+  they stood before the 1955 simplification, chosen under *Editio* in Settings (1962 stays
+  the default);
 - the **Dominican office** of 1962 (*Ordo Prædicatorum*);
 - **Ambrosian Compline** from the Ambrosian breviary of 1957.
 
@@ -15,7 +18,8 @@ colour themes and six typefaces. It is fully offline (no account, no tracking, n
 collected) and free software under the GPL.
 
 On the App Store it will be **Breviarium 1962: Divine Office**: 1.7 is the version
-prepared for its first release (see *Installing*).
+prepared for its first release (see *Installing*). With the release that brings the 1954
+office it becomes **Breviarium: Traditional Office**, covering both editions.
 
 ## Status: 1.7
 
@@ -23,6 +27,14 @@ prepared for its first release (see *Installing*).
 opens into two pages like a book, with the Latin and the English facing each other. It
 also adds a tenth app icon (*Thea*), *Keep screen awake*, and the dark Northumberland
 icons on a Dark Home Screen.
+
+**In progress: 2.0 Beta 1**, the 1954 office
+([plan](docs/2.0_Beta_1_plan.md), [status](docs/2.0_Beta_1_handoff.md)). A new *Editio*
+row under *Romanus* chooses *1962* or *1954*. The 1954 edition has everything the 1962
+one has: every hour with its octaves, vigils and first Vespers, the Little Office, the
+Office of the Dead, the 1954 Martyrology, the Vulgate and Pius XII psalters and the
+English, with the 1954 rank names (*Semiduplex*, *Duplex majus* …) in the title and the
+Kalendarium. The widgets, reminders and Kalendarium follow the edition.
 
 | Release | What it added |
 |---|---|
@@ -43,7 +55,7 @@ decision and every bug traced to the Divinum Officium source it was checked agai
 `1.7_plan.md`).
 
 **The office is checked, not assumed.** For every day from 2025 to 2040, each hour of the
-Roman and Dominican offices is compared with
+Roman (1962 and, from 2.0 Beta 1, 1954) and Dominican offices is compared with
 [Divinum Officium](https://github.com/DivinumOfficium/divinum-officium)'s own output, in
 Latin and English and in both psalters: everything the app shows is on Divinum Officium's
 page and nothing on it is missing, with the day title, the commemorations and each psalm.
@@ -57,23 +69,24 @@ Compline is checked page by page against its source
 How each hour is put together: [Vespers](docs/rubrics-1960-vespers.md),
 [the day hours](docs/rubrics-1960-day-hours.md), [Matins](docs/rubrics-1960-matins.md),
 [the Little Office, the Office of the Dead and the Martyrology](docs/rubrics-1960-votives.md),
-[the Dominican office](docs/rubrics-op1962.md) and
+[the 1954 office](docs/rubrics-da1954.md), [the Dominican office](docs/rubrics-op1962.md) and
 [Ambrosian Compline](docs/rubrics-ambrosian-compline.md).
 
 ## Roadmap
 
-![Roadmap: the alpha to 1.6 released; next, 1.7, the iPhone Duo and the first App Store release; then 2.0](docs/images/roadmap.svg)
+![Roadmap: the alpha to 1.6 released; next, 1.7, the iPhone Duo and the first App Store release; in progress, 2.0 Beta 1, the 1954 office; then 2.0](docs/images/roadmap.svg)
 
 The road to 1.0 is in [`docs/roadmap.md`](docs/roadmap.md), and the road to 2.0 in
-[`docs/roadmap-2.0.md`](docs/roadmap-2.0.md): after the App Store release, the 1954 office
-(the *Divino Afflatu* rubrics, as before the 1955 reform), votive offices where the rubrics
-permit, the Ambrosian Office of the Dead and Little Office, and the full
+[`docs/roadmap-2.0.md`](docs/roadmap-2.0.md): the 1954 office (the *Divino Afflatu*
+rubrics, as before the 1955 reform) as 2.0 Beta 1, now in progress; then votive offices
+where the rubrics permit (Beta 2), the Ambrosian Office of the Dead and Little Office, and the full
 Ambrosian office once a complete source is available, with Church of Ambrose's help. The
 Monastic office is a *maybe, later*.
 
 ## Installing
 
-- **The App Store** (once 1.7 is released there): *Breviarium 1962: Divine Office*, for
+- **The App Store** (once 1.7 is released there): *Breviarium 1962: Divine Office*
+  (*Breviarium: Traditional Office* from the release with the 1954 office), for
   iPhone, iPad and iPhone Duo with iOS 26 or later. This will be the normal way to
   install it.
 - **TestFlight**, for trying a version before its release, by invitation.
@@ -100,7 +113,7 @@ Monastic office is a *maybe, later*.
 | `App/Shared/` | Code the app and the widgets share: the settings in the App Group, the widgets' data. |
 | `App/BreviariumUITests/` | The UI and snapshot tests, run on an iPhone, an iPad and an iPhone Duo simulator, and the promo captures. |
 | `data/divinum-officium/` | Divinum Officium, as a git submodule pinned to one commit (see `data/SOURCE.md`). |
-| `data/oracle-fixtures/` | Divinum Officium's own rendered hours, the tests' reference: every day 2025–2040 for each hour, in each psalter and with English, and the 2044 hold-out year. |
+| `data/oracle-fixtures/` | Divinum Officium's own rendered hours, the tests' reference: every day 2025–2040 for each hour, in each psalter and with English, and the 2044 hold-out year; the 1954 office's in `da1954/`. |
 | `docs/` | The plan and build log, each release's plan and notes (`docs/releases/`), the rubrics references for every hour and rite, the Divinum Officium file format, the App Store listing (`docs/app-store/`), and setup and install guides. |
 | `scripts/` | Test runners, fixture generators, the CI simulator helpers (`ci-simulator.sh`, `duo-open.sh`), the App Store screenshots, previews and images (`scripts/promo/`), and the Windows `.ipa` fetcher. |
 | `site/` | The website the App Store listing links to, with the privacy policy and support pages: [breviarium.eduardopavone.eu](https://breviarium.eduardopavone.eu/). |
@@ -111,7 +124,7 @@ The workflows:
 | Workflow | What it does |
 |---|---|
 | `kit-ci.yml` | Builds the engine and runs its fast tests, on Linux. |
-| `oracle-audits.yml` | The full-range checks against Divinum Officium, every hour and both rites, split across jobs. |
+| `oracle-audits.yml` | The full-range checks against Divinum Officium, every hour of the 1962, 1954 and Dominican offices, split across jobs. |
 | `app-ci.yml` | Builds the app and runs the UI tests on iOS 27.2 simulators (iPhone 17, iPad Air 11", iPhone Duo open upright and on its side), uploading the snapshot PNGs. |
 | `build-ipa.yml` | The unsigned `.ipa` for sideloading, without the widget extension. |
 | `testflight.yml` | The signed archive, uploaded to App Store Connect for TestFlight and the App Store. |
