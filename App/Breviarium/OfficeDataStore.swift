@@ -132,6 +132,25 @@ final class OfficeDataStore {
         for canonicalHour: CanonicalHour, day: Int, month: Int, year: Int, priest: Bool, psalter: Psalter = .vulgate, english: Bool = false,
         officium: Officium = .diei, rite: Rite = .romanus, editio: Editio = .e1962
     ) -> VespersContent? {
+        // The screen asks again whenever any setting changes (a theme, a font), and
+        // assembling 1954 Matins with English takes a noticeable moment: the last hour
+        // assembled is kept until something it depends on changes.
+        let key = "\(canonicalHour.rawValue)|\(year)-\(month)-\(day)|\(priest)|\(psalter.rawValue)|\(english)|\(officium.rawValue)|\(rite.rawValue)|\(editio.effective(for: rite).rawValue)"
+        if let lastContent, lastContent.key == key { return lastContent.content }
+        let content = assembledContent(
+            for: canonicalHour, day: day, month: month, year: year, priest: priest, psalter: psalter, english: english,
+            officium: officium, rite: rite, editio: editio
+        )
+        lastContent = (key, content)
+        return content
+    }
+
+    private var lastContent: (key: String, content: VespersContent?)?
+
+    private func assembledContent(
+        for canonicalHour: CanonicalHour, day: Int, month: Int, year: Int, priest: Bool, psalter: Psalter, english: Bool,
+        officium: Officium, rite: Rite, editio: Editio
+    ) -> VespersContent? {
         if rite == .ambrosianus { return ambrosianContent(day: day, month: month, year: year, priest: priest) }
         let editio = editio.effective(for: rite)
         guard let latinCorpus = latinCorpora[psalter] ?? latinCorpus, let englishCorpus, let sanctoralCalendar = calendar(rite: rite, editio: editio)

@@ -197,3 +197,26 @@ final class SettingsStore: ObservableObject {
         if shared.save() { WidgetCenter.shared.reloadAllTimelines() }
     }
 }
+
+/// The settings that decide which office is assembled: the rite, its edition and office,
+/// the psalter, the English and the priest. While Settings is open the screen behind it
+/// keeps the choice it had (`ContentView.heldChoice`), and the office is assembled and
+/// paginated again once, after the sheet has closed: changing *Editio* on 1954 Matins
+/// with English froze the Settings menu for a moment (found on the phone, 14 December 2026).
+struct OfficeChoice: Equatable {
+    var priest: Bool
+    var psalter: Psalter
+    var english: Bool
+    var officium: Officium
+    var rite: Rite
+    var editio: Editio
+
+    @MainActor init(_ settings: SettingsStore) {
+        priest = settings.priestPresent
+        psalter = settings.psalter
+        english = settings.showEnglish
+        officium = settings.officium
+        rite = settings.rite
+        editio = settings.effectiveEditio
+    }
+}

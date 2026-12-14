@@ -16,7 +16,7 @@ struct ReleaseNotesView: View {
             "The widgets, the reminders and the Kalendarium follow the edition you choose.",
             "Under 1954, each day is ranked as the 1954 breviary ranks it (Simplex, Semiduplex, Duplex, Duplex majus, of the II. or I. class), with its commemorations under the title and, at Vespers, whose Vespers are said. The Kalendarium gives the ranks in short: semid., dupl., dupl. maj., II cl., I cl.",
             "Under 1954, Iube, domne, benedícere is said with a priest or deacon present, and Iube, Dómine, benedícere without, at Matins, Prime and Compline, without the rubric that explained it.",
-            "Changing Editio in Settings changes the office at once.",
+            "Changing Editio in Settings changes the office as soon as Settings closes, without stopping the menu, and switching back and forth is quicker.",
             "At Matins, Dómine, lábia mea apéries has the small cross on the lips, ✙︎, as Convérte nos has at Compline.",
             "In the 1962 office, the Ember days and the Advent ferias from 17 to 23 December are shown as II class, as the 1960 rubrics have them, instead of III class. The days of the Easter and Pentecost octaves read Dies Octavæ I. classis.",
         ]),

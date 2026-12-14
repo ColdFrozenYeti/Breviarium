@@ -19,6 +19,10 @@ struct VespersView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     let content: VespersContent
     @ObservedObject var settings: SettingsStore
+    /// The settings `content` was assembled with, held while Settings is open (`OfficeChoice`).
+    let choice: OfficeChoice
+    /// Settings opening (`true`) and, once the sheet has gone, closing (`false`).
+    var onSettingsShown: (Bool) -> Void = { _ in }
     /// The hour shown (Beta 2), or the Martyrology (Beta 4), and the hour picker's choice.
     let selection: OfficeHour
     let onSelectHour: (OfficeHour) -> Void
@@ -67,9 +71,9 @@ struct VespersView: View {
     /// office on screen when it changes: *Editio* was, until 2.0 Beta 1 was tried on the
     /// phone (14 December 2026), so 1954 and 1962 stayed until another setting changed.
     private var officeKey: String {
-        "\(dateKey)|\(settings.priestPresent)|\(settings.showRubrics)|\(settings.textSize.rawValue)"
-            + "|\(settings.psalter.rawValue)|\(settings.showEnglish)|\(settings.officium.rawValue)|\(settings.rite.rawValue)"
-            + "|\(settings.effectiveEditio.rawValue)"
+        "\(dateKey)|\(choice.priest)|\(settings.showRubrics)|\(settings.textSize.rawValue)"
+            + "|\(choice.psalter.rawValue)|\(choice.english)|\(choice.officium.rawValue)|\(choice.rite.rawValue)"
+            + "|\(choice.editio.rawValue)"
             + "|\(settings.theme.rawValue)|\(settings.font.rawValue)|\(settings.menus == .hidden)"
     }
 
@@ -88,7 +92,7 @@ struct VespersView: View {
     }
 
     /// English shown: off under the Ambrosian rite (Beta 6: Latin only).
-    private var englishShown: Bool { settings.showEnglish && settings.rite != .ambrosianus }
+    private var englishShown: Bool { choice.english && choice.rite != .ambrosianus }
 
     /// A page's side margin: the spec's 28 pt at the default size, widened on an iPad's
     /// wide page so that a line holds no more than about 34 em. (Only where the window is
@@ -290,6 +294,7 @@ struct VespersView: View {
             .accessibilityIdentifier("hourPickerButton")
             HStack(spacing: 14) {
                 Button {
+                    onSettingsShown(true)
                     showingSettings = true
                 } label: {
                     Image(systemName: "gearshape")
@@ -334,11 +339,11 @@ struct VespersView: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 4)
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: $showingSettings, onDismiss: { onSettingsShown(false) }) {
             SettingsView(settings: settings)
         }
         .sheet(isPresented: $showingHourPicker) {
-            HourPickerView(current: selection, officium: settings.officium, rite: settings.rite) { hour in
+            HourPickerView(current: selection, officium: choice.officium, rite: choice.rite) { hour in
                 showingHourPicker = false
                 onSelectHour(hour)
             }
