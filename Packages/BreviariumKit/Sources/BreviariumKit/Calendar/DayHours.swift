@@ -722,7 +722,10 @@ extension HourAssembler {
     func assembleAntiphonaFinalis(
         group: SkeletonGroup, englishGroup: SkeletonGroup?, resolver: SectionResolver, macroContext: MacroContext, englishResolver: SectionResolver?
     ) -> Section {
-        let weekName = macroContext.weekName
+        // A votive's week is "Votiva"; the season is the day's (the Little Office's Lauds
+        // under 1954 ends with *Regína cæli* in Paschaltide, 5 April 2026).
+        let weekName = context.editio == .e1954 && macroContext.weekName == "Votiva" && !macroContext.seasonWeekName.isEmpty
+            ? macroContext.seasonWeekName : macroContext.weekName
         // DO's `$month`/`$day` here are the date asked for, not the office's: Compline on
         // 1 February still has Alma Redemptoris, before the Purification.
         let (month, day) = (macroContext.month, macroContext.day)
@@ -829,9 +832,23 @@ extension HourAssembler {
                 }.joined(separator: "\n")
             }.joined(separator: "\n")
         }
-        let latin = chunks(expandingSpecials(resolver.resolve(path: path, section: section), resolver))
+        // `loadspecial` (`specials.pl:771-774`): before 1955 the first antiphon is said only
+        // to its asterisk (`s/^Ant\. .*?\K \* .*?$//ms`, so the asterisk may lie on a later
+        // line), and `horas.pl:139` ends it with a full stop: the Little Office's little
+        // hours, "Ant. Missus est." (25 March 2026).
+        func undoubled(_ text: String) -> String {
+            guard context.editio == .e1954,
+                let ant = text.range(of: #"(?m)^Ant\. "#, options: .regularExpression),
+                let star = text.range(of: " * ", range: ant.upperBound..<text.endIndex)
+            else { return text }
+            let lineEnd = text[star.lowerBound...].firstIndex(of: "\n") ?? text.endIndex
+            var head = String(text[..<star.lowerBound])
+            if let last = head.last, last.isLetter || last.isNumber, !text[ant.lowerBound..<star.lowerBound].contains("\n") { head += "." }
+            return head + text[lineEnd...]
+        }
+        let latin = chunks(undoubled(expandingSpecials(resolver.resolve(path: path, section: section), resolver)))
         let english = englishResolver.flatMap { eng in
-            eng.sectionExists(path: path, section: section) ? chunks(expandingSpecials(eng.resolve(path: path, section: section), eng)) : nil
+            eng.sectionExists(path: path, section: section) ? chunks(undoubled(expandingSpecials(eng.resolve(path: path, section: section), eng))) : nil
         }
         let pairEnglish = english?.count == latin.count
         var sections: [Section] = []
@@ -846,9 +863,11 @@ extension HourAssembler {
                 kind = Self.specialHourKind(heading) ?? kind
                 currentHeading = heading
             } else if let psalm = chunk.psalm {
-                psalmNumber += 1
-                let (title, content) = psalmUnits(number: psalm, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver)
                 let base = psalm.prefix { $0.isNumber }
+                // DO's counter skips the Gospel canticles (`horasscripts.pl:638`): under 1954
+                // the Triduum's Compline numbers Psalm 50 [4] after the *Nunc dimittis*.
+                if !(context.editio == .e1954 && (231...233).contains(Int(base) ?? 0)) { psalmNumber += 1 }
+                let (title, content) = psalmUnits(number: psalm, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver)
                 units.append(.psalmTitle(Self.numberedPsalmTitle(title, Int(base).map { $0 > 150 } == true ? nil : psalmNumber)))
                 units.append(contentsOf: content)
             } else {
