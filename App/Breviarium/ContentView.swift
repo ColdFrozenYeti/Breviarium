@@ -89,7 +89,7 @@ struct ContentView: View {
             VespersView(
                 content: content, settings: settings, selection: shownHour,
                 onSelectHour: { selection = $0 },
-                kalendarium: { year, month in dataStore.kalendarium(year: year, month: month, rite: settings.rite) },
+                kalendarium: { year, month in dataStore.kalendarium(year: year, month: month, rite: settings.rite, editio: settings.editio) },
                 today: today,
                 onPreviousDay: { displayedDate = SimpleDate(Computus.addDays(-1, day: displayedDate.day, month: displayedDate.month, year: displayedDate.year)) },
                 onNextDay: { displayedDate = SimpleDate(Computus.addDays(1, day: displayedDate.day, month: displayedDate.month, year: displayedDate.year)) },
@@ -123,10 +123,11 @@ struct ContentView: View {
         case .hour(let hour):
             dataStore.content(
                 for: hour, day: displayedDate.day, month: displayedDate.month, year: displayedDate.year, priest: settings.priestPresent,
-                psalter: settings.psalter, english: settings.showEnglish, officium: settings.officium, rite: settings.rite
+                psalter: settings.psalter, english: settings.showEnglish, officium: settings.officium, rite: settings.rite,
+                editio: settings.editio
             )
         case .martyrologium:
-            dataStore.martyrologyContent(day: displayedDate.day, month: displayedDate.month, year: displayedDate.year, rite: settings.rite)
+            dataStore.martyrologyContent(day: displayedDate.day, month: displayedDate.month, year: displayedDate.year, rite: settings.rite, editio: settings.editio)
         }
     }
 }

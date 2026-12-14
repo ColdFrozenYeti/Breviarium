@@ -31,6 +31,15 @@ struct SettingsView: View {
                         }
                         .accessibilityIdentifier("ritus\(OfficiumView.name(of: rite))")
                     }
+                    // 2.0 Beta 1 (decided 2026-12-12): the Roman office's edition, *1962* or
+                    // the 1954 *Divino Afflatu* office; hidden under the other rites.
+                    if settings.rite == .romanus {
+                        Picker("Editio", selection: $settings.editio) {
+                            Text("1962").tag(Editio.e1962)
+                            Text("1954").tag(Editio.e1954)
+                        }
+                        .accessibilityIdentifier("editioPicker")
+                    }
                 }
 
                 // What the office says: one block since 1.2.1 (the user, 11 October 2026).
