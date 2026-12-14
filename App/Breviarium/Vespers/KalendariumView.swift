@@ -139,9 +139,12 @@ struct KalendariumView: View {
                     .font(.system(size: nameSize))
                     .foregroundStyle(theme.liturgicalText)
                     .frame(width: 32 * scale, alignment: .leading)
+                // The 1954 ranks (*dupl. maj.*, *fer. priv.*) shrink to the column.
                 Text(entry.classis ?? "")
                     .font(.system(size: nameSize * 0.8))
                     .foregroundStyle(theme.chrome)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .frame(width: 40 * scale, alignment: .leading)
                 // The whole name if it fits the line, else the abbreviated one, cut off
                 // if it still doesn't (decided 2026-11-12: one line, equal rows).

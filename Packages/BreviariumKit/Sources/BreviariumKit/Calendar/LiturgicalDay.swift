@@ -2,7 +2,8 @@
 /// an optional classis line above the name, the name itself, and an optional
 /// commemoration line below it.
 public struct TitleBlock: Equatable, Sendable {
-    /// e.g. `"III. classis"` — `nil` for a plain feria, which has no separate rank line
+    /// e.g. `"III. classis"`, or under 1954 DO's old rank, `"Semiduplex"`
+    /// (`RankDisplayName1954`) — `nil` for a plain feria, which has no separate rank line
     /// of its own (per `design/reference/Format.png`'s ferial example, which shows only
     /// the name line, "Feria IV hebdomadæ XXIV per annum", with nothing above it).
     public var classisLine: String?
@@ -10,7 +11,9 @@ public struct TitleBlock: Equatable, Sendable {
     public var nameLine: String
     /// The line below the name (Beta 3): a commemoration, the season's Scripture, or a
     /// transferred feast, as DO prints it for the hour (`LiturgicalCalendarEngine.headLine`);
-    /// `nil` at Vespers and Compline and when there is none.
+    /// `nil` at Compline and when there is none, and under 1962 at Vespers. Under 1954 (2.0
+    /// Beta 1) Vespers shows DO's concurrence note too (`vespersHeadLine1954`), on its own
+    /// line: *Vespera de sequenti; commemoratio de præcedenti*.
     public var commemorationLine: String?
 
     public init(classisLine: String?, nameLine: String, commemorationLine: String?) {
@@ -52,7 +55,22 @@ public struct LiturgicalCalendarEngine {
     /// and its own rank. `CLAUDE.md`: "Match Divinum Officium's behaviour, including the
     /// title block it shows in those cases". Checked on every date by
     /// `vespersFullRangeTitleAudit`.
-    public func vespersDay(day: Int, month: Int, year: Int) -> LiturgicalDay? {
+    public func vespersDay(day: Int, month: Int, year: Int, hour: CanonicalHour = .vesperae) -> LiturgicalDay? {
+        // Before 1955 DO prints its concurrence note under the title at Vespers (none at
+        // Compline, `horascommon.pl:1334`), and the rank concurrence leaves the office.
+        if context.editio == .e1954, context.rite == .romanus,
+            let da = Commemorations(corpus: corpus, context: context, calendar: sanctoralCalendar).divinoAfflatuVespers(day: day, month: month, year: year)
+        {
+            var office = da.office
+            let suffix = HourAssembler.monthdayTitleSuffix(
+                office: office.winningPath, day: day, month: month, year: year, tomorrow: da.isFirstVespers, modernStyle: false
+            )
+            if let rank = da.rank { office.winningRank.numericPrecedence = rank }
+            var result = liturgicalDay(day: day, month: month, year: year, occurrence: office, titleSuffix: suffix, hour: hour)
+            result.occurrence = da.office
+            if hour == .vesperae { result.titleBlock.commemorationLine = vespersHeadLine1954(day: day, month: month, year: year, vespers: da) }
+            return result
+        }
         let concurrence = Concurrence(corpus: corpus, context: context, calendar: sanctoralCalendar)
         guard let result = concurrence.resolve(day: day, month: month, year: year) else { return nil }
         let office = result.vespersOffice
@@ -60,7 +78,7 @@ public struct LiturgicalCalendarEngine {
             office: office.winningPath, day: day, month: month, year: year, tomorrow: result.isFirstVespersOfTomorrow,
             modernStyle: context.editio == .e1962
         )
-        return Self.liturgicalDay(day: day, month: month, year: year, occurrence: office, titleSuffix: suffix)
+        return liturgicalDay(day: day, month: month, year: year, occurrence: office, titleSuffix: suffix, hour: .vesperae)
     }
 
     /// The day as a given hour shows it (Beta 2): Vespers and Compline follow
@@ -83,7 +101,7 @@ public struct LiturgicalCalendarEngine {
             let rank = Officium.votiveRank(path: path, resolver: SectionResolver(corpus: corpus, context: context), dayRank: nil)
         else { return nil }
         let votive = OccurrenceResult(sanctoralWins: false, winningPath: path, winningRank: rank, isSunday: dayOffice.isSunday)
-        return Self.liturgicalDay(day: day, month: month, year: year, occurrence: votive, titleSuffix: "")
+        return liturgicalDay(day: day, month: month, year: year, occurrence: votive, titleSuffix: "", hour: hour)
     }
 
     public func day(for hour: CanonicalHour, day: Int, month: Int, year: Int) -> LiturgicalDay? {
@@ -94,17 +112,19 @@ public struct LiturgicalCalendarEngine {
                 let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: "Sancti/11-02"))
             {
                 let souls = OccurrenceResult(sanctoralWins: true, winningPath: "Sancti/11-02", winningRank: rank, isSunday: false)
-                return Self.liturgicalDay(day: day, month: month, year: year, occurrence: souls, titleSuffix: "")
+                return liturgicalDay(day: day, month: month, year: year, occurrence: souls, titleSuffix: "", hour: hour)
             }
         }
-        if hour.followsConcurrence { return vespersDay(day: day, month: month, year: year) }
+        if hour.followsConcurrence { return vespersDay(day: day, month: month, year: year, hour: hour) }
         let occurrenceEngine = Occurrence(corpus: corpus, context: context, calendar: sanctoralCalendar)
         guard let occurrence = occurrenceEngine.resolve(day: day, month: month, year: year) else { return nil }
         let suffix = HourAssembler.monthdayTitleSuffix(office: occurrence.winningPath, day: day, month: month, year: year, tomorrow: false,
             modernStyle: context.editio == .e1962
         )
-        var result = Self.liturgicalDay(day: day, month: month, year: year, occurrence: occurrence, titleSuffix: suffix)
-        result.titleBlock.commemorationLine = headLine(for: hour, day: day, month: month, year: year)
+        var result = liturgicalDay(day: day, month: month, year: year, occurrence: occurrence, titleSuffix: suffix, hour: hour)
+        result.titleBlock.commemorationLine = context.editio == .e1954 && context.rite == .romanus
+            ? headLine1954(for: hour, day: day, month: month, year: year)
+            : headLine(for: hour, day: day, month: month, year: year)
         return result
     }
 
@@ -123,12 +143,22 @@ public struct LiturgicalCalendarEngine {
         // placeholder text for exactly that second case, which then rendered as the
         // literal day-title-block text -- a real bug, found via a full walkthrough for
         // 14 August 2028.
-        return Self.liturgicalDay(day: day, month: month, year: year, occurrence: occurrence, titleSuffix: "")
+        return liturgicalDay(day: day, month: month, year: year, occurrence: occurrence, titleSuffix: "", hour: .laudes)
     }
 
-    private static func liturgicalDay(day: Int, month: Int, year: Int, occurrence: OccurrenceResult, titleSuffix: String) -> LiturgicalDay {
+    private func liturgicalDay(
+        day: Int, month: Int, year: Int, occurrence: OccurrenceResult, titleSuffix: String, hour: CanonicalHour
+    ) -> LiturgicalDay {
         let title = occurrence.winningRank.title
-        let rankDisplayName = RankDisplayName1960.name(for: occurrence.winningRank.numericPrecedence)
+        // 1954 prints the old ranks (*Semiduplex*, *Duplex majus*); a plain *Feria* has no
+        // rank line under either edition.
+        let rankDisplayName = context.editio == .e1954 && context.rite == .romanus
+            ? RankDisplayName1954.name(
+                title: title, rank: occurrence.winningRank.numericPrecedence, winner: occurrence.winningPath,
+                communeIsC10: occurrence.winningPath.contains("C10") || occurrence.winningRank.communeReference.contains("C10"),
+                hour: hour, day: day, month: month, year: year
+            )
+            : RankDisplayName1960.name(for: occurrence.winningRank.numericPrecedence)
         let color = LiturgicalColorClassifier.classify(title: title)
 
         let titleBlock = TitleBlock(

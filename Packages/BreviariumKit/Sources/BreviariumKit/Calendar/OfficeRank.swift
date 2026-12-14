@@ -63,3 +63,70 @@ public enum RankDisplayName1960 {
         return table[index]
     }
 }
+
+/// The rank line DO prints under *Divino Afflatu - 1954* (2.0 Beta 1): a port of
+/// `rankname` (`horascommon.pl:1928-2031`) for the Roman 1954 version, reading the lists of
+/// `Psalterium/Comment.txt` (`[Festa]`, `[Dominicae]`, `[Feriae]`) as they resolve under it
+/// (`docs/rubrics-da1954.md` §5.3). Checked on every date by `edition1954TitleAudit`.
+public enum RankDisplayName1954 {
+    static let festa = [
+        "none", "Simplex", "Semiduplex", "Duplex", "Duplex majus", "Duplex II. classis", "Duplex I. classis", "Duplex I. classis",
+    ]
+    static let dominicae = [
+        "Duplex I. classis", "Semiduplex Dominica I. classis", "Semiduplex Dominica II. classis",
+        "Semiduplex Dominica anticipata", "Semiduplex Dominica minor",
+    ]
+    static let feriae = [
+        "Feria", "Feria", "Feria major", "Feria major", "Feria major", "Feria privilegiata", "Feria privilegiata", "Feria privilegiata",
+    ]
+
+    /// - Parameters:
+    ///   - title: the winner's Latin name (`$latname`, its `[Rank]` title).
+    ///   - rank: DO's `$rank`, the winner's precedence after occurrence or concurrence.
+    ///   - winner: the winner's path (`Tempora/Pasc0-1`, `Sancti/09-16`).
+    ///   - hour: `$hora`; Vespers and Compline on a Saturday take the next week's Sunday.
+    public static func name(title: String, rank: Double, winner: String, communeIsC10: Bool, hour: CanonicalHour, day: Int, month: Int, year: Int) -> String {
+        func has(_ text: String, _ pattern: String) -> Bool {
+            text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        func at(_ table: [String], _ value: Double) -> String { table[min(table.count - 1, max(0, Int(value)))] }
+        let dayOfWeek = Computus.dayOfWeek(day: day, month: month, year: year)
+        let evening = dayOfWeek == 6 && (hour == .vesperae || hour == .completorium)
+        let paschalOctave = has(winner, #"Pasc[07]-[1-6]"#)
+
+        if !has(title, "(?:Die|Feria|Sabbato|^In Octava)"), !paschalOctave || dayOfWeek == 0 {
+            var i = rank
+            if has(title, "Sanctæ Fami") { i = 4 }    // Duplex majus
+            if has(title, "Defunctorum") { i = 3 }    // Duplex
+            var name = at(festa, i)
+            if has(title, "Vigilia Epi") {
+                name = festa[2] + " Vigilia II. classis"
+            } else if has(title, "^In Vigilia"), rank <= 2.5 {
+                name = festa[1]
+            }
+            if has(title, "Dominica") {
+                let week = TemporalCycle.weekName(day: day, month: month, year: year, tomorrow: evening)
+                let index = (has(week, "Pasc[017]") || has(week, "Pent01")) ? 0
+                    : has(week, "Adv1|Quad[1-6]") ? 1
+                    : has(week, "Adv[2-4]|Quadp") ? 2
+                    : (has(week, "Epi[1-6]|Pent[23]") && dayOfWeek != 0 && !evening) ? 3
+                    : 4
+                name = dominicae[index]
+            }
+            return name
+        }
+        if communeIsC10 { return festa[1] }    // Simplex: Our Lady on Saturday
+        if paschalOctave { return "\(rank)".contains("7") ? festa[7] : festa[2] }    // Perl's `$rank =~ 7`
+        if has(title, "^In Octava|infra Octavam|post Octavam Asc|Vigilia Pent") {
+            let lesser = !has(title, "Asc|Nat|Cord") || has(title, "post|[JI]oan")
+            if rank < 2 { return festa[1] }
+            if rank < 3 { return lesser ? festa[2] : "\(festa[2]) III. ordinis" }
+            if rank < 5 { return !has(title, "Asc|Nat|Cord") ? festa[4] : "\(festa[4]) III. ordinis" }
+            if rank < 5.61 { return "\(festa[2]) II. ordinis" }
+            if rank < 6.5 { return "\(festa[4]) II. ordinis" }
+            return "\(festa[2]) Vigilia I. classis"
+        }
+        if has(winner, "07-04"), dayOfWeek > 0 { return "\(rank)".contains("7") ? "Duplex I. classis" : "Semiduplex" }
+        return rank == 1.15 ? feriae[2] : at(feriae, rank)
+    }
+}

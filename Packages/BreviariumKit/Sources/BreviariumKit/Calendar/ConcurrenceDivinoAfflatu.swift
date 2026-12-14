@@ -18,6 +18,35 @@ public struct DivinoAfflatuVespers: Sendable {
     /// office, if one is commemorated. `checksuffragium` looks at the commemorations only
     /// when there is one (`specials.pl:736-757`).
     public var concurrent: Commemoration? = nil
+    /// Which concurrence note DO prints under the title (`$dayname[2]`, `:1007-1330`).
+    public var head: VespersHead1954 = .none
+    /// Today's and tomorrow's offices as concurrence compares them (`%winner`, `%cwinner`).
+    public var today: OccurrenceResult? = nil
+    public var tomorrow: OccurrenceResult? = nil
+    /// DO's `$rank` at Vespers: the office's rank after concurrence's adjustments (Ash
+    /// Wednesday's 2.99, an octave day's 4.99), which `rankname` reads.
+    public var rank: Double? = nil
+}
+
+/// The concurrence note under the title at Vespers before 1955 (`horascommon.pl:1007-1330`).
+public enum VespersHead1954: Equatable, Sendable {
+    case none
+    /// Today's Vespers, tomorrow having none (`:1008-1062`): "Vespera de Officio occurente,
+    /// Commemoratio Sanctorum crastinorum tantum" when tomorrow's `$comrank` reaches
+    /// `threshold`, else "Vespera de Officio/Tempore occurente; nihil de sequenti" when
+    /// `nihil`, else "Vespera de Officio/Tempore occurente" (today's `comrank`).
+    case occurrent(sanctoral: Bool, comrank: Double, threshold: Double, nihil: Bool)
+    /// Two temporal offices, tomorrow's Vespers: "Commemoratio Sanctorum hodiernorum
+    /// tantum/tantum", or "Vespera de sequenti." with nothing of today
+    case temporaSequenti(hodie: String?)
+    case temporaPraecedenti
+    case praecedentiNihil
+    /// "Vespera de sequenti; commemoratio de off. priv. tantum" or "… nihil de præcedenti"
+    case sequenti(privileged: Bool)
+    case sequentiDominica
+    case praecedentiCommSequenti(sunday: Bool)
+    case aCapitulo
+    case sequentiCommPraecedenti
 }
 
 extension Commemorations {
@@ -27,7 +56,7 @@ extension Commemorations {
         let occurrence = Occurrence(corpus: corpus, context: context, calendar: calendar)
         guard var todayResult = occurrence.resolve(day: day, month: month, year: year) else { return nil }
         let next = Computus.addDays(1, day: day, month: month, year: year)
-        guard var tomorrowResult = occurrence.resolve(day: next.day, month: next.month, year: next.year) else {
+        guard var tomorrowResult = occurrence.resolve(day: next.day, month: next.month, year: next.year, tomorrow: true) else {
             return DivinoAfflatuVespers(office: todayResult, isFirstVespers: false, aCapitulo: nil, commemorations: [])
         }
         let resolver = SectionResolver(corpus: corpus, context: context)
@@ -165,6 +194,7 @@ extension Commemorations {
         var vespersOffice: OccurrenceResult? = winner
         var firstVespers = false
         var aCapitulo: OccurrenceResult?
+        var head = VespersHead1954.none
 
         let noFirstVespers = has(cwinnerRule, "No prima vespera")
             || (has(cwrankLine, "Feria|Sabbato|Vigilia|Quat[t]*uor") && !has(cwrankLine, "in Vigilia Epi|in octava|infra octavam|Dominica|C10"))
@@ -181,6 +211,15 @@ extension Commemorations {
             } else {
                 ccommemoentries = []
             }
+            head = .occurrent(
+                sanctoral: sanctoraloffice, comrank: comrank,
+                threshold: rank >= 5 && !has(cwrank0, "feria|sabbato|octava") ? 2.1 : 1.1,
+                // `:233-236` tests the base date even for tomorrow: from 23 February of a
+                // leap year, the 24th's vigil (`02-29` = `02-23o`) is gone (23 February 2028).
+                nihil: (csanctoraloffice && !has(cwrank0, "infra octavam Epi")
+                    && !(month == 2 && day == 23 && Computus.isLeapYear(year) && cwinnerResult.winningPath.contains("02-23o")))
+                    || has(cwinnerResult.winningPath, "Nat2-0")
+            )
         } else if !sanctoraloffice, !csanctoraloffice, !cwinnerResult.winningPath.contains("C10") {
             // `:1063-1095`: two temporal offices.
             if crank >= rank || has(rule(todayResult.winningPath), "No secunda vespera") {
@@ -188,8 +227,13 @@ extension Commemorations {
                 vespersOffice = cwinnerResult
                 if !(crank < 7 && crank != 6.5 && crank != 6 && comrank > 2 && !has(cwinnerRule, "no commemoratio")) {
                     commemoentries = []
+                    head = .temporaSequenti(hodie: nil)
+                } else {
+                    head = .temporaSequenti(hodie: comrank >= ccomrank ? "hodiernorum tantum" : "tantum")
                 }
                 rank = crank
+            } else {
+                head = .temporaPraecedenti
             }
             // else today's, nothing of tomorrow's office (its other offices are filtered below)
         } else {
@@ -201,6 +245,7 @@ extension Commemorations {
             {
                 // "Vespera de præcedenti; nihil de sequenti"
                 ccommemoentries = []
+                head = .praecedentiNihil
             } else if (rank < 2 && !(rank == 1.15 && winnerPath.hasPrefix("Tempora")))
                 || (crank >= 6 && !(privileged.contains(rank) || rank >= 4.2) && !has(cwrank0, "Dominica|feria|in.*octava"))
                 || has(cwinnerResult.winningPath, "12-25|01-01")
@@ -212,28 +257,34 @@ extension Commemorations {
                 let keeps = privileged.contains(comrank) && !has(cwinnerResult.winningPath, "12-25|01-01")
                     && !(has(cwinnerResult.winningPath, "07-01") && has(trank?.title ?? "", "Sangu|Cor[dp]"))
                 if !keeps { commemoentries = [] }
+                head = .sequenti(privileged: keeps)
                 rank = crank
             } else if has(winnerRankLine, "Dominica"), !weekName.hasPrefix("Nat1"), rank <= 5, crank > 2.1, has(cwinnerRule, "Festum Domini") {
                 firstVespers = true
                 vespersOffice = cwinnerResult
                 if let winner { cwinner = Commemoration(path: winner.winningPath, rank: winner.winningRank, ind: 3) }
+                head = .sequentiDominica
                 rank = crank
             } else if has(cwrankLine, "Dominica"), !weekName.hasPrefix("Nat1"), crank <= 5, rank > 2.1, has(winnerRule, "Festum Domini") {
                 cwinner = Commemoration(path: cwinnerResult.winningPath, rank: cwinnerResult.winningRank, ind: 1)
+                head = .praecedentiCommSequenti(sunday: has(cwrankLine, "Dominica"))
             } else if flcrank == flrank {
                 // "A capitulo de sequenti; commemoratio de præcedenti"
                 firstVespers = true
                 vespersOffice = cwinnerResult
                 aCapitulo = winner
                 if let winner { cwinner = Commemoration(path: winner.winningPath, rank: winner.winningRank, ind: 3) }
+                head = .aCapitulo
                 rank = crank
             } else if crank > rank {
                 firstVespers = true
                 vespersOffice = cwinnerResult
                 if let winner { cwinner = Commemoration(path: winner.winningPath, rank: winner.winningRank, ind: 3) }
+                head = .sequentiCommPraecedenti
                 rank = crank
             } else {
                 cwinner = Commemoration(path: cwinnerResult.winningPath, rank: cwinnerResult.winningRank, ind: 1)
+                head = .praecedentiCommSequenti(sunday: false)
                 if has(cwrankLine, "infra octavam|post Octavam Asc|Vigilia Pent")
                     // `$ccommemoentries[0]` is a file name, which never matches (`:1316`): 26
                     // December 2026 keeps the Christmas octave day after tomorrow's Nat27.
@@ -285,12 +336,14 @@ extension Commemorations {
 
         guard let office = vespersOffice else {
             // Today has no Vespers of its own and tomorrow none either: the feria's.
-            return DivinoAfflatuVespers(office: todayResult, isFirstVespers: false, aCapitulo: nil, commemorations: [])
+            return DivinoAfflatuVespers(office: todayResult, isFirstVespers: false, aCapitulo: nil, commemorations: [], head: head,
+                today: winner, tomorrow: cwinnerResult, rank: rank)
         }
 
         // `orationes.pl:256`: nothing is commemorated on a day of rank 7 or above.
         guard office.winningRank.numericPrecedence < 7 else {
-            return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: [])
+            return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: [], head: head,
+                today: winner, tomorrow: cwinnerResult, rank: rank)
         }
         // `orationes.pl:349-480`: the concurrent office first (key 1000, or 4400 within the
         // Epiphany octave), then tomorrow's and today's other offices by rank, a Sunday
@@ -364,7 +417,8 @@ extension Commemorations {
             let ka = String(format: "%.0f", a.element.key), kb = String(format: "%.0f", b.element.key)
             return ka == kb ? a.offset < b.offset : ka < kb
         }.map(\.element.commemoration)
-        return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: ordered, concurrent: cwinner)
+        return DivinoAfflatuVespers(office: office, isFirstVespers: firstVespers, aCapitulo: aCapitulo, commemorations: ordered, concurrent: cwinner,
+            head: head, today: winner, tomorrow: cwinnerResult, rank: rank)
     }
 
     /// The commemorations at Lauds before 1955, in the order they are said

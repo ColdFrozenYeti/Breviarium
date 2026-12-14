@@ -170,8 +170,18 @@ What the 1954 branches do, compared with 1960:
   - The ferias read *Feria*, *Feria major* and *Feria privilegiata*.
   - The octaves (`:2010-2019`) read *Semiduplex/Duplex majus II./III. ordinis* and
     *Semiduplex Vigilia I. classis*.
-  - `OfficeRank.swift:49-51` maps ranks to the 1960 classes only. The Kalendarium's
-    abbreviations (`Kalendarium.shortName`) need a 1954 set.
+  - Ported in M8's snapshot pass (2026-12-14): `RankDisplayName1954` (`OfficeRank.swift`)
+    gives the name, `DayHeadLine1954.swift` the line under the title (`$officename[2]`
+    from `occurrence`, cleaned as `precedence` cleans it; at Vespers the concurrence's
+    note, *Vespera de præcedenti; commemoratio de sequenti* and the rest). *Scriptura ut
+    in …* shows at Matins only, as `webdia.pl` shows it. The Kalendarium's class column
+    abbreviates the 1954 ranks (*I cl.*, *II cl.*, *dupl. maj.*, *dupl.*, *semid.*,
+    *simpl.*, *fer. maj.*, *fer. priv.*). `edition1954TitleAudit` and `edition1954RankAudit`
+    check the head of every DO page, 2025-2040.
+  - Two DO quirks the port keeps: `occurrence`'s leap-year vigil rule tests the base
+    date even for tomorrow, so from 23 February of a leap year the 24th has no vigil
+    (23 February 2028); and the Saturday All Souls rule is in the evening branch only,
+    so tomorrow's All Souls stays at Vespers of All Saints (1 November 2030).
 - **`setChantTone`** (9 tests) is chant only. The app has no chant, so these are ignored.
 
 ### 5.4 The hours

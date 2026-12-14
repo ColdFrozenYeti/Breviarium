@@ -4346,3 +4346,12 @@ next round passed every 1954, 1962 and Dominican audit. Then, all under 1954:
 Oracle audits now run the Pius XII psalter in every 1954 job, the 1954 Martyrology with
 the hold-out, and two new jobs for the Little Office and the Office of the Dead.
 
+### The 1954 title block (2026-12-14)
+
+Measuring `Edition1954UITests`' captures showed the title block still 1962's: *III.
+classis* where DO prints *Semiduplex*, and the 1960 line under the title. Ported DO's
+`rankname` for 1954 (`RankDisplayName1954`) and its `$officename[2]` (`DayHeadLine1954.swift`),
+with the Vespers concurrence's note (`VespersHead1954`); the Kalendarium abbreviates the
+1954 ranks. `Edition1954TitleAuditOracleTests` compares the head of every DO page, every
+hour 2025-2040 and both votives: all pass. One fix outside the title block, 1954 only:
+tomorrow's office at Vespers keeps All Souls on a Saturday (`Occurrence.resolve(tomorrow:)`).

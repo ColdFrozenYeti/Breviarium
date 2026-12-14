@@ -149,7 +149,10 @@ public struct Occurrence {
         return resolver.sectionExists(path: monthdayPath, section: "Officium") ? monthdayPath : ordinary
     }
 
-    public func resolve(day: Int, month: Int, year: Int) -> OccurrenceResult? {
+    /// `tomorrow`: the next day's office for *Editio 1954*'s concurrence, which skips
+    /// `occurrence()`'s Vespers branch (`$tomorrow` comes first), so All Souls on a
+    /// Saturday stays (Vespers of 1 November 2030).
+    public func resolve(day: Int, month: Int, year: Int, tomorrow: Bool = false) -> OccurrenceResult? {
         let resolver = SectionResolver(corpus: corpus, context: context)
         let weekday = Computus.dayOfWeek(day: day, month: month, year: year)
         let isSunday = weekday == 0
@@ -171,7 +174,7 @@ public struct Occurrence {
         for candidate in calendar.candidates(day: day, month: month, year: year) {
             let path = context.rite.adjusted("Sancti/\(candidate)", latin: corpus)
             guard let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: path)) else { continue }
-            if isVespersOrCompline, Self.isAllSoulsSuppressedOnSaturday(title: rank.title, month: month, weekday: weekday) { continue }
+            if isVespersOrCompline, !(tomorrow && divinoAfflatu), Self.isAllSoulsSuppressedOnSaturday(title: rank.title, month: month, weekday: weekday) { continue }
             // `horascommon.pl:249-262`: "Remove Octaves during Quadragesima" -- the next
             // candidate takes the octave day's place. Inert under 1960 (no such octaves).
             if divinoAfflatu, rank.title.range(of: "in.*octava", options: [.regularExpression, .caseInsensitive]) != nil,

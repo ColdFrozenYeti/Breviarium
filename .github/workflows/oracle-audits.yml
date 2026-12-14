@@ -177,6 +177,11 @@ jobs:
             years: 2037-2040
           - name: 1954 2044 hold-out
             filter: "edition1954Holdout2044|edition1954Martyrology"
+          # The title block (rank names and the line under the title, at Vespers the
+          # concurrence's note) against the head of DO's page, every hour and the
+          # Little Office and Office of the Dead, 2025-2040: about 6 minutes.
+          - name: 1954 title block
+            filter: "edition1954TitleAudit|edition1954RankAudit|edition1954TitleBlock|edition1954VotiveTitleAudit"
           - name: 1954 little office
             filter: "edition1954VotiveAudit"
             votives: C12
