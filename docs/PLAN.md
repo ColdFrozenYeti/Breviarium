@@ -4312,3 +4312,37 @@ Oracle audits gained seven 1954 jobs (the day hours in two, Matins in four, the 
 hold-out). The Pius XII psalter, the Little Office, the Office of the Dead and the
 Martyrology under 1954 join when they pass.
 
+### CI, the Pius XII psalter, M7 and M8 (13 December 2026, evening)
+
+The first CI round over 2025-2040 found about 25 more 1954 dates, fixed in 8492720; the
+next round passed every 1954, 1962 and Dominican audit. Then, all under 1954:
+- **The Pius XII psalter**: every hour of 2026 passed but Compline in the Triduum, where
+  Psalm 50 is *[4]* after the *Nunc dimittis*: DO's counter skips the Gospel canticles
+  (`horasscripts.pl:638`). The Vulgate audit doesn't compare the numbers, so it hadn't
+  shown.
+- **The Little Office**: its little hours and Compline (`[Special …]`) say the first
+  antiphon only to its asterisk (`loadspecial`); Lauds and Vespers end with the
+  *Commemoratio de Sanctis* (*Ecce Dóminus véniet* in Advent, without its alleluia from
+  Septuagesima); "Ave only" leaves the *Pater* and *Credo* out of Matins' opening; the
+  final Marian antiphon follows the day's season, not the votive's; the Litanies on a
+  Rogation day only where DO's `$scriptura` is set (12 May 2026, not the 11th or 13th);
+  a votive's `tempore` takes today's date (*Alma Redemptóris* on 1 February 2026, *Sub
+  tuum* and the *Salve Regína* on Holy Saturday); the alleluias kept at first Vespers of
+  Septuagesima only on the Saturday.
+- **The Office of the Dead**: always doubled; no suffrage ("Omit … Suffragium"); a
+  Scripture transfer reaches its first nocturn as it does the day's office, except that
+  on a day whose own Scripture begins a book, Job's lessons follow the transferred
+  incipit (`%winit = %w`, Micheas then Job on 23 November 2026).
+- **Both**: a day *a capitulo* keeps the day's psalms and antiphons under the votive (St
+  Clement, 23 November 2026), with the votive's doubling and *Réquiem ætérnam*.
+- **The Martyrology**: `edition1954Martyrology` checks the plain `Martyrologium` against
+  every 1954 Prime page and the 2044 hold-out; the app reads it under *1954*.
+- **M8**: the *Editio* row (Settings, under *Romanus*), saved and shared with the widgets,
+  which with the reminders and the Kalendarium follow it; `Edition1954UITests` (Settings,
+  every hour of 16 September 2026, English, the largest text size, both votives, the
+  Martyrology, the Kalendarium) in the `theme-votive-ambrosian` group; release notes and
+  About.
+
+Oracle audits now run the Pius XII psalter in every 1954 job, the 1954 Martyrology with
+the hold-out, and two new jobs for the Little Office and the Office of the Dead.
+
