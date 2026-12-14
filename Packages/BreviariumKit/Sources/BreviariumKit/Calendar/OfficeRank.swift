@@ -62,6 +62,41 @@ public enum RankDisplayName1960 {
         let index = min(table.count - 1, max(0, Int(numericPrecedence.rounded(.down))))
         return table[index]
     }
+
+    /// The rank line DO prints for the 1960 rubrics: a port of `rankname`
+    /// (`horascommon.pl:1930-2031`) for the versions whose name contains "196" (the Roman
+    /// 1960 and the Dominican 1962). Beyond the plain table it gives the ranks the 1960
+    /// rubrics set by the day rather than by the office's number (Codex Rubricarum nn. 15,
+    /// 91): the ferias of 17 to 23 December and the Ember days are of the II class
+    /// (DO's 4.9, which the table alone would read as III), the days of the Easter and
+    /// Pentecost octaves are *Dies Octavæ I. classis*, the Vigil of the Ascension is of the
+    /// II class and that of Pentecost of the I. Checked on every date by
+    /// `rankLineFullRangeAudit`.
+    ///
+    /// - Parameters:
+    ///   - title: the winner's Latin name (`$latname`, its `[Rank]` title).
+    ///   - rank: DO's `$rank`, the winner's precedence after occurrence or concurrence.
+    ///   - winner: the winner's path (`Tempora/Adv3-3`, `Sancti/09-16`).
+    ///   - communeIsC10: the winner is Our Lady on Saturday (`$commune =~ /C10/`).
+    public static func name(title: String, rank: Double, winner: String, communeIsC10: Bool, day: Int, month: Int, year: Int) -> String {
+        func has(_ text: String, _ pattern: String) -> Bool {
+            text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        let dayOfWeek = Computus.dayOfWeek(day: day, month: month, year: year)
+        let paschalOctave = has(winner, #"Pasc[07]-[1-6]"#)
+
+        if !has(title, "(?:Die|Feria|Sabbato|^In Octava)"), !paschalOctave || dayOfWeek == 0 {
+            if has(title, "Vigilia Epi") { return table[2] + " Vigilia II. classis" }
+            if has(title, "^In Vigilia"), rank <= 2.5 { return table[1] }
+            return name(for: rank)
+        }
+        if communeIsC10 { return table[1] }                           // Our Lady on Saturday
+        if paschalOctave { return "Dies Octavæ I. classis" }          // Easter and Pentecost octaves
+        if has(winner, "Pasc6-6") { return table[6] }                 // Vigil of Pentecost
+        if has(winner, "Pasc5-3") { return table[5] }                 // Vigil of the Ascension
+        if month == 12, day > 16, day < 25, dayOfWeek != 0 { return table[5] }    // 17-24 December
+        return rank == 4.9 ? table[5] : name(for: rank)              // 4.9: the Ember days
+    }
 }
 
 /// The rank line DO prints under *Divino Afflatu - 1954* (2.0 Beta 1): a port of

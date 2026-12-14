@@ -152,13 +152,16 @@ public struct LiturgicalCalendarEngine {
         let title = occurrence.winningRank.title
         // 1954 prints the old ranks (*Semiduplex*, *Duplex majus*); a plain *Feria* has no
         // rank line under either edition.
+        let communeIsC10 = occurrence.winningPath.contains("C10") || occurrence.winningRank.communeReference.contains("C10")
         let rankDisplayName = context.editio == .e1954 && context.rite == .romanus
             ? RankDisplayName1954.name(
                 title: title, rank: occurrence.winningRank.numericPrecedence, winner: occurrence.winningPath,
-                communeIsC10: occurrence.winningPath.contains("C10") || occurrence.winningRank.communeReference.contains("C10"),
-                hour: hour, day: day, month: month, year: year
+                communeIsC10: communeIsC10, hour: hour, day: day, month: month, year: year
             )
-            : RankDisplayName1960.name(for: occurrence.winningRank.numericPrecedence)
+            : RankDisplayName1960.name(
+                title: title, rank: occurrence.winningRank.numericPrecedence, winner: occurrence.winningPath,
+                communeIsC10: communeIsC10, day: day, month: month, year: year
+            )
         let color = LiturgicalColorClassifier.classify(title: title)
 
         let titleBlock = TitleBlock(
