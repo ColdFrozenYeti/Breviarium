@@ -10,6 +10,14 @@ struct ReleaseNotesView: View {
     }
 
     private static let releases: [Release] = [
+        Release(name: "2.0 Beta 1", notes: [
+            "The Roman office of 1954, before the 1955 simplification, under the Divino Afflatu rubrics: choose it under Editio in Settings, below Romanus. 1962 stays the default.",
+            "Everything the 1962 office has is there in the 1954 edition: every hour with its octaves, vigils and first Vespers, the Preces, the suffrage of the saints and the Quicumque, the Little Office, the Office of the Dead, the 1954 Martyrology, both psalters and the English.",
+            "The widgets, the reminders and the Kalendarium follow the edition you choose.",
+            "Under 1954, each day is ranked as the 1954 breviary ranks it (Simplex, Semiduplex, Duplex, Duplex majus, of the II. or I. class), with its commemorations under the title and, at Vespers, whose Vespers are said. The Kalendarium gives the ranks in short: semid., dupl., dupl. maj., II cl., I cl.",
+            "At Matins, Dómine, lábia mea apéries has the small cross on the lips, ✙︎, as Convérte nos has at Compline.",
+            "In the 1962 office, the Ember days and the Advent ferias from 17 to 23 December are shown as II class, as the 1960 rubrics have them, instead of III class. The days of the Easter and Pentecost octaves read Dies Octavæ I. classis.",
+        ]),
         Release(name: "1.7", notes: [
             "The iPhone Duo: Breviarium fills the whole open screen, and follows it as it folds and unfolds. Open on its side, it shows two pages like an open book, with the Latin and the English facing each other. Folded, it is the iPhone app as before.",
             "Keep screen awake, under Reading in Settings: on, the screen never dims or locks while Breviarium is open.",

@@ -29,7 +29,7 @@ class BreviariumUITestCase: XCTestCase {
         section: String? = nil, english: Bool = false, psalter: String = "vulgate", hour: String = "Vespera",
         officium: String = "diei", rubrics: Bool = true, rite: String = "romanus", expectedTitle: String? = nil,
         priest: Bool? = nil, theme: String = "classicDark", font: String = "serif", menus: String = "standard",
-        reminders: String = "{}", environment: [String: String] = [:]
+        reminders: String = "{}", editio: String = "1962", environment: [String: String] = [:]
     ) -> XCUIApplication {
         // Every launch starts in portrait: a failed step ends a test at once, so a rotation
         // undone at the end of a test could leak into the next ones (it did, B1-M5: a
@@ -48,6 +48,8 @@ class BreviariumUITestCase: XCTestCase {
             "-settings.rite", rite, "-settings.theme", theme, "-settings.font", font, "-settings.menus", menus,
             // The reminders (1.6), all off unless a test says otherwise.
             "-settings.reminders", reminders,
+            // The edition of the Roman office (2.0 Beta 1), 1962 unless a test says otherwise.
+            "-settings.editio", editio,
         ]
         if let priest { app.launchArguments += ["-settings.priestPresent", priest ? "YES" : "NO"] }
         app.launch()
@@ -276,7 +278,7 @@ final class LaunchAndNavigationUITests: BreviariumUITestCase {
         releaseNotes.tap()
         XCTAssertTrue(app.navigationBars["Release notes"].waitForExistence(timeout: 5))
         // The newest release heads the list.
-        XCTAssertTrue(app.staticTexts["1.7"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["2.0 Beta 1"].waitForExistence(timeout: 5))
         let notes = XCTAttachment(screenshot: app.screenshot())
         notes.name = "settings-release-notes"
         notes.lifetime = .keepAlways
@@ -874,6 +876,75 @@ final class DominicanUITests: BreviariumUITestCase {
         app.swipeLeft()
         Thread.sleep(forTimeInterval: 0.4)
         capture(app, "b5-pius12-Vespera-page2")
+        app.terminate()
+    }
+}
+
+/// 2.0 Beta 1 (M8): the 1954 office, *Editio 1954* under *Ritus Romanus*: the Settings row
+/// (and its absence under *Dominicanus*), every hour of 16 September 2026 (Ss. Cornelius
+/// and Cyprian, whose 1954 title block differs from 1962's), English on, the Little Office,
+/// the Office of the Dead, the Martyrology, the Kalendarium, and one page at the largest
+/// text size (open question 2 of `docs/2.0_Beta_1_plan.md`).
+final class Edition1954UITests: BreviariumUITestCase {
+    func testEditioSetting() {
+        let app = launchApp(date: "2026-09-16", hour: "Laudes", editio: "1954")
+        app.buttons["settingsButton"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let editio = app.buttons["editioPicker"].exists ? app.buttons["editioPicker"] : app.otherElements["editioPicker"]
+        XCTAssertTrue(editio.waitForExistence(timeout: 5))
+        capture(app, "da1954-settings")
+        // Hidden under the Order's rite, which has no 1954 office.
+        app.buttons["ritusDominicanus"].tap()
+        let diei = app.buttons["officium-diei"]
+        XCTAssertTrue(diei.waitForExistence(timeout: 5))
+        diei.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertFalse(app.buttons["editioPicker"].exists || app.otherElements["editioPicker"].exists)
+        capture(app, "da1954-settings-dominicanus")
+        app.terminate()
+    }
+    func testHoursSnapshots() {
+        for hour in ["Matutinum", "Laudes", "Prima", "Tertia", "Sexta", "Nona", "Vespera", "Completorium"] {
+            let app = launchApp(date: "2026-09-16", hour: hour, editio: "1954")
+            Thread.sleep(forTimeInterval: 0.4)
+            capture(app, "da1954-\(hour)-page1")
+            app.swipeLeft()
+            Thread.sleep(forTimeInterval: 0.4)
+            capture(app, "da1954-\(hour)-page2")
+            app.terminate()
+        }
+    }
+    func testEnglishAndLargestText() {
+        var app = launchApp(date: "2026-09-16", english: true, hour: "Vespera", editio: "1954")
+        for page in 1...2 {
+            Thread.sleep(forTimeInterval: 0.4)
+            capture(app, "da1954-en-Vespera-page\(page)")
+            app.swipeLeft()
+        }
+        app.terminate()
+        app = launchApp(date: "2026-09-16", textSize: "largest", hour: "Vespera", editio: "1954")
+        Thread.sleep(forTimeInterval: 0.4)
+        capture(app, "da1954-largest-Vespera-page1")
+        app.terminate()
+    }
+    func testVotivesMartyrologyAndKalendarium() {
+        for (officium, hour) in [("parvumBMV", "Laudes"), ("parvumBMV", "Prima"), ("defunctorum", "Vespera")] {
+            let app = launchApp(date: "2026-09-16", hour: hour, officium: officium, editio: "1954")
+            Thread.sleep(forTimeInterval: 0.4)
+            capture(app, "da1954-\(officium)-\(hour)-page1")
+            app.swipeLeft()
+            Thread.sleep(forTimeInterval: 0.4)
+            capture(app, "da1954-\(officium)-\(hour)-page2")
+            app.terminate()
+        }
+        var app = launchApp(date: "2026-09-16", hour: "martyrologium", editio: "1954")
+        Thread.sleep(forTimeInterval: 0.4)
+        capture(app, "da1954-Martyrologium-page1")
+        app.terminate()
+        app = launchApp(date: "2026-09-16", hour: "Laudes", editio: "1954")
+        app.buttons["calendarButton"].tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        capture(app, "da1954-kalendarium")
         app.terminate()
     }
 }

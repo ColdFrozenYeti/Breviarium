@@ -17,7 +17,9 @@ public struct MartyrologyAssembler {
         self.calendar = calendar
     }
 
-    static let folder = "Martyrologium1960"
+    /// The edition's Martyrology (`Editio.martyrologyFolder`): `Martyrologium1960`, or the
+    /// plain `Martyrologium` under 1954 (2.0 Beta 1).
+    var folder: String { context.editio.martyrologyFolder }
 
     /// The Martyrology read on `day`/`month`/`year`: one `.martyrologium` section. On the
     /// three days of the Triduum, whose rule omits it, DO shows *Martyrologium{omittitur}*;
@@ -34,7 +36,7 @@ public struct MartyrologyAssembler {
         // leap year reads `02-29`.
         let tomorrow = Computus.addDays(1, day: day, month: month, year: year)
         let key = Computus.sanctoralKey(day: tomorrow.day, month: tomorrow.month, year: tomorrow.year)
-        let path = "\(Self.folder)/\(key)"
+        let path = "\(folder)/\(key)"
         guard resolver.sectionExists(path: path, section: RawSectionParser.wholeFileSectionName) else { return nil }
         var lines = resolver.resolve(path: path, section: RawSectionParser.wholeFileSectionName)
             .split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -99,7 +101,7 @@ public struct MartyrologyAssembler {
         if month == 10, dayOfWeek == 6, day > 23, day < 31 { key = "10-DU" }
         let commune = office.winningRank.communeReference.lowercased()
         if commune.hasPrefix("ex"), commune.contains("c9") { key = "Defuncti" }
-        let path = "\(Self.folder)/Mobile"
+        let path = "\(folder)/Mobile"
         guard resolver.sectionExists(path: path, section: key) else { return nil }
         let text = resolver.resolve(path: path, section: key).trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? nil : text

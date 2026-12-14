@@ -76,9 +76,12 @@ public struct Occurrence {
     /// (ordinary concurrence, confirmed against the real 2028 fixture) before this
     /// mechanism could matter. Flagged as investigated-and-closed rather than silently
     /// dropped a second time.
-    public static func temporalPath(day: Int, month: Int, year: Int) -> String {
+    public static func temporalPath(day: Int, month: Int, year: Int, editio: Editio = .e1962) -> String {
         let weekday = Computus.dayOfWeek(day: day, month: month, year: year)
-        if month == 12, (26...31).contains(day), weekday == 0 {
+        // Before 1955 DO names the day `Nat<day>` (`Date.pm:39`); the transfer table moves
+        // the Sunday's office (`Transfer/b.txt`, `12-30=Tempora/Nat1-0;;… DA`; 27
+        // December 2026 is St John's, with the Sunday on the 30th).
+        if month == 12, (26...31).contains(day), weekday == 0, editio == .e1962 {
             return "Tempora/Nat1-0"
         }
         let week = TemporalCycle.weekName(day: day, month: month, year: year)
@@ -103,7 +106,8 @@ public struct Occurrence {
     /// first Vespers the evening before, and any commemoration runner-up lookup for
     /// nearby days) was computing its temporal file from the wrong path.
     public static func temporalPath(day: Int, month: Int, year: Int, calendar: SanctoralCalendar) -> String {
-        let path = calendar.transferredTemporalPath(day: day, month: month, year: year) ?? temporalPath(day: day, month: month, year: year)
+        let path = calendar.transferredTemporalPath(day: day, month: month, year: year)
+            ?? temporalPath(day: day, month: month, year: year, editio: calendar.editio)
         return calendar.redirectedTemporalPath(path)
     }
 
@@ -137,13 +141,18 @@ public struct Occurrence {
     ) -> String {
         let rite = context.rite
         let ordinary = rite.adjusted(temporalPath(day: day, month: month, year: year, calendar: calendar), latin: corpus)
-        guard let monthdayKey = Computus.monthday(day: day, month: month, year: year, tomorrow: false) else { return ordinary }
+        guard let monthdayKey = Computus.monthday(
+            day: day, month: month, year: year, tomorrow: false, modernStyle: context.editio == .e1962
+        ) else { return ordinary }
         let monthdayPath = rite.adjusted("Tempora/\(monthdayKey)", latin: corpus)
         let resolver = SectionResolver(corpus: corpus, context: context)
         return resolver.sectionExists(path: monthdayPath, section: "Officium") ? monthdayPath : ordinary
     }
 
-    public func resolve(day: Int, month: Int, year: Int) -> OccurrenceResult? {
+    /// `tomorrow`: the next day's office for *Editio 1954*'s concurrence, which skips
+    /// `occurrence()`'s Vespers branch (`$tomorrow` comes first), so All Souls on a
+    /// Saturday stays (Vespers of 1 November 2030).
+    public func resolve(day: Int, month: Int, year: Int, tomorrow: Bool = false) -> OccurrenceResult? {
         let resolver = SectionResolver(corpus: corpus, context: context)
         let weekday = Computus.dayOfWeek(day: day, month: month, year: year)
         let isSunday = weekday == 0
@@ -160,11 +169,19 @@ public struct Occurrence {
 
         // The All Souls exclusion is in `occurrence()`'s `$hora =~ /Vespera|Completorium/`
         // branch only: on a Saturday the day hours are still All Souls'.
+        let divinoAfflatu = context.editio == .e1954
         let isVespersOrCompline = context.ad.range(of: "vesper|complet", options: [.regularExpression, .caseInsensitive]) != nil
         for candidate in calendar.candidates(day: day, month: month, year: year) {
             let path = context.rite.adjusted("Sancti/\(candidate)", latin: corpus)
             guard let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: path)) else { continue }
-            if isVespersOrCompline, Self.isAllSoulsSuppressedOnSaturday(title: rank.title, month: month, weekday: weekday) { continue }
+            if isVespersOrCompline, !(tomorrow && divinoAfflatu), Self.isAllSoulsSuppressedOnSaturday(title: rank.title, month: month, weekday: weekday) { continue }
+            // `horascommon.pl:249-262`: "Remove Octaves during Quadragesima" -- the next
+            // candidate takes the octave day's place. Inert under 1960 (no such octaves).
+            if divinoAfflatu, rank.title.range(of: "in.*octava", options: [.regularExpression, .caseInsensitive]) != nil,
+                temporalPath.range(of: #"Quad\d|Quadp3-[3-6]"#, options: .regularExpression) != nil
+            {
+                continue
+            }
             sanctoralPath = path
             sanctoralRank = rank
             sanctoralRule = resolver.resolve(path: path, section: "Rule")
@@ -212,6 +229,13 @@ public struct Occurrence {
         // Lauds only; this project let the Baptism win on the weekday test.
         let temporalIsDominica = temporalRank.title.range(of: "Dominica", options: .caseInsensitive) != nil
             && !TemporalCycle.weekName(day: day, month: month, year: year).hasPrefix("Nat1")
+        if divinoAfflatu {
+            return resolveDivinoAfflatu(
+                day: day, month: month, year: year, isSunday: isSunday, temporalIsDominica: temporalIsDominica,
+                temporalPath: temporalPath, temporalRank: temporalRank,
+                sanctoralPath: sanctoralPath, sanctoralRank: sanctoralRank, sanctoralRule: sanctoralRule
+            )
+        }
         let sanctoralWins = decideSanctoralWins(
             temporalRank: temporalRank,
             sanctoralRank: sanctoralRank,
@@ -223,6 +247,53 @@ public struct Occurrence {
             return OccurrenceResult(sanctoralWins: true, winningPath: sanctoralPath, winningRank: sanctoralRank, isSunday: isSunday)
         }
         return OccurrenceResult(sanctoralWins: false, winningPath: temporalPath, winningRank: temporalRank, isSunday: isSunday)
+    }
+
+    /// The occurrence decision under *Divino Afflatu* 1954 (`horascommon.pl:446-515`):
+    /// - a lesser Sunday (below 5.1) is ranked 4.9, so a double of the II class beats it
+    ///   and a greater double doesn't;
+    /// - in Advent and Lent a I class double other than a patron's is ranked 6.01, so it
+    ///   beats only what a I class feast may beat (the same `elsif` chain, reached when the
+    ///   Sunday branch above it isn't);
+    /// - a day in the octave of the Epiphany (5.6) gives way to the Sunday within it;
+    /// - no 1.1 cutoff: a simple feast beats a feria (1);
+    /// - on a Sunday, a feast of the Lord of nine lessons (2 or more) beats a lesser Sunday,
+    ///   ranked 4.9 + rank/100 "to keep the Vespers in concurrence with other Duplex
+    ///   feasts".
+    private func resolveDivinoAfflatu(
+        day: Int, month: Int, year: Int, isSunday: Bool, temporalIsDominica: Bool,
+        temporalPath: String, temporalRank: OfficeRank,
+        sanctoralPath: String?, sanctoralRank: OfficeRank?, sanctoralRule: String
+    ) -> OccurrenceResult {
+        var trank = temporalRank
+        var srank = sanctoralRank
+        let weekName = TemporalCycle.weekName(day: day, month: month, year: year)
+        if trank.numericPrecedence < 5.1, trank.title.range(of: "Dominica", options: .caseInsensitive) != nil {
+            trank.numericPrecedence = 4.9
+        } else if let s = srank, weekName.range(of: "Adv|Quad", options: .regularExpression) != nil, s.numericPrecedence > 6,
+            sanctoralPath?.contains("12-24") != true, sanctoralRule.range(of: "Patronus") == nil
+        {
+            srank?.numericPrecedence = 6.01
+        }
+        if temporalPath.range(of: "Epi1-0", options: .caseInsensitive) != nil, srank?.numericPrecedence == 5.6 {
+            srank?.numericPrecedence = 2.9
+        }
+
+        var sanctoralWins = false
+        if let s = srank, s.numericPrecedence > 0 {
+            if s.numericPrecedence > trank.numericPrecedence {
+                sanctoralWins = true
+            } else if temporalIsDominica, sanctoralRule.range(of: "Festum Domini", options: .caseInsensitive) != nil,
+                s.numericPrecedence >= 2, trank.numericPrecedence <= 5
+            {
+                sanctoralWins = true
+                srank?.numericPrecedence = 4.9 + s.numericPrecedence / 100
+            }
+        }
+        if sanctoralWins, let sanctoralPath, let srank {
+            return OccurrenceResult(sanctoralWins: true, winningPath: sanctoralPath, winningRank: srank, isSunday: isSunday)
+        }
+        return OccurrenceResult(sanctoralWins: false, winningPath: temporalPath, winningRank: trank, isSunday: isSunday)
     }
 
     /// `horascommon.pl`'s own "Office of All Souls' day ends after None" exclusion

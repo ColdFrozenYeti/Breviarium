@@ -33,10 +33,14 @@ hour="${4:-Vespera}"
 votive="${5:-}"
 # Beta 5: the rite. Empty for the Roman office; "op" for DO's "Ordo Praedicatorum - 1962",
 # whose sets go under op/ with the same layout (op/hours/<Hour>, op/holdout, ...).
+# 2.0 Beta 1: "da1954" for DO's "Divino Afflatu - 1954", under da1954/.
 rite="${6:-}"
 case "$rite" in
   "")  do_version="Rubrics 1960" ; prefix="" ;;
   op)  do_version="Ordo Praedicatorum - 1962" ; prefix="op/" ;;
+  # 2.0 Beta 1: the 1954 office, DO's "Divino Afflatu - 1954" (docs/2.0_Beta_1_plan.md),
+  # under da1954/ with the same layout.
+  da1954) do_version="Divino Afflatu - 1954" ; prefix="da1954/" ;;
   *) echo "unknown rite: $rite" >&2; exit 2 ;;
 esac
 lang1=Latin

@@ -13,7 +13,7 @@ struct AboutView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Breviarium")
                         .font(.title2.bold())
-                    Text("The traditional Divine Office: the Roman office per the 1960 rubrics, the Dominican office of 1962, and Ambrosian Compline of 1957.")
+                    Text("The traditional Divine Office: the Roman office per the 1960 rubrics or, as it stood in 1954, the Divino Afflatu rubrics, the Dominican office of 1962, and Ambrosian Compline of 1957.")
                         .foregroundStyle(theme.chrome)
                 }
                 .padding(.vertical, 4)

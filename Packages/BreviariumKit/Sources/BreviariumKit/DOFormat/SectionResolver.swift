@@ -149,7 +149,17 @@ public struct SectionResolver {
     /// Deus in iubilatióne..." — confirmed against the real fixture for 22 May 2026).
     private func resolvingBaseChain(from path: String, section: String, depth: Int = 0) -> String {
         guard depth < Self.maxInclusionDepth else { return path }
-        if !corpus.rawSections(path: path, name: section).isEmpty { return path }
+        let own = corpus.rawSections(path: path, name: section)
+        // Before 1955, a section whose every variant is another edition's leaves the base
+        // file's (`setupstring` merges the base first): the vigil of Pentecost's
+        // `[Capitulum Laudes] (rubrica 1960)` leaves `Tempora/Pasc6-0`'s *1 Petri 4:7-8*
+        // (23 May 2026). 1962 is left as it was.
+        if context.editio == .e1954, !own.isEmpty, corpus.baseFile(path: path).map({ Self.baseFileApplies($0, context: context) }) == true,
+            !own.contains(where: { $0.condition.isEmpty || ConditionalEvaluator.evaluate($0.condition, context: context) })
+        {
+            return resolvingBaseChain(from: corpus.baseFile(path: path)!.file, section: section, depth: depth + 1)
+        }
+        if !own.isEmpty { return path }
         guard let base = corpus.baseFile(path: path), Self.baseFileApplies(base, context: context) else {
             // `checklatinfile` (`SetupString.pl:824-844`): a Monastic or Dominican file the
             // bundle doesn't have falls back to the Roman one. `Tempora/Pent06-1`'s
@@ -505,7 +515,7 @@ public struct SectionResolver {
     /// Applies a chain of `@`-inclusion substitution directives to `text`: either a
     /// 1-indexed line selector (`3`, `3-5`, or negated `!3-5` to keep everything
     /// *except* that range) or a `s/pattern/replacement/flags` regex substitution.
-    private func applySubstitutions(_ subs: String, to text: String) -> String {
+    func applySubstitutions(_ subs: String, to text: String) -> String {
         var result = text
         var cursor = subs.startIndex
 

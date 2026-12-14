@@ -16,6 +16,28 @@ public enum Psalter: String, CaseIterable, Codable, Sendable {
     case pius12
 }
 
+/// 2.0 Beta 1: the tables of DO's `Divino Afflatu - 1954` (`docs/rubrics-da1954.md` §2).
+public struct Edition1954Tables: Codable, Sendable, Equatable {
+    /// `Kalendaria` flattened over `1570 → 1888 → 1906 → 1939 → 1954`.
+    public var calendar: [String: String]
+    /// The `Transfer` and `Stransfer` (`S:`-prefixed) tables for the key `1954`.
+    public var transferTable: [String: [String: String]]
+    /// The same for the key `DA`, the transferbase's.
+    public var baseTransferTable: [String: [String: String]]
+    /// `Tabulae/Tempora/Generale.txt` for `1954`, then `DA`.
+    public var temporaRedirect: [String: String]
+
+    public init(
+        calendar: [String: String], transferTable: [String: [String: String]],
+        baseTransferTable: [String: [String: String]], temporaRedirect: [String: String]
+    ) {
+        self.calendar = calendar
+        self.transferTable = transferTable
+        self.baseTransferTable = baseTransferTable
+        self.temporaRedirect = temporaRedirect
+    }
+}
+
 public struct DataBundle: Codable, Sendable {
     public var formatVersion: Int
     /// The plain Latin corpus (`Tempora`, `Sancti`, `Commune`, `Psalterium`) — every `@`
@@ -57,6 +79,9 @@ public struct DataBundle: Codable, Sendable {
     /// Beta 6: the Ambrosian rite's own sources (`data/ambrosian/`): Compline and the
     /// *Kalendarium Ambrosianum*. `nil` in bundles made before Beta 6.
     public var ambrosian: AmbrosianData?
+    /// 2.0 Beta 1: the 1954 office's own tables (`docs/rubrics-da1954.md` §2). `nil` in
+    /// bundles made before 2.0 Beta 1.
+    public var edition1954: Edition1954Tables?
 
     public init(
         formatVersion: Int = breviariumKitDataFormatVersion,
@@ -67,7 +92,8 @@ public struct DataBundle: Codable, Sendable {
         transferTable: [String: [String: String]] = [:],
         temporaRedirect: [String: String] = [:],
         calendarOP: [String: String]? = nil,
-        ambrosian: AmbrosianData? = nil
+        ambrosian: AmbrosianData? = nil,
+        edition1954: Edition1954Tables? = nil
     ) {
         self.formatVersion = formatVersion
         self.latin = latin
@@ -78,6 +104,7 @@ public struct DataBundle: Codable, Sendable {
         self.temporaRedirect = temporaRedirect
         self.calendarOP = calendarOP
         self.ambrosian = ambrosian
+        self.edition1954 = edition1954
     }
 
     /// The Latin corpus `SectionResolver` should read from, for one psalter
@@ -104,7 +131,18 @@ public struct DataBundle: Codable, Sendable {
     /// (its initialiser defaults it to empty), which changed the rendered Vespers on 262
     /// dates in 2025-2040 relative to what the oracle tests verify -- Holy Saturday,
     /// weeks of Paschaltide, late June, among others.
-    public func makeSanctoralCalendar(rite: Rite = .romanus) -> SanctoralCalendar {
+    public func makeSanctoralCalendar(rite: Rite = .romanus, editio: Editio = .e1962) -> SanctoralCalendar {
+        // 2.0 Beta 1: the 1954 Roman office, with its own calendar and transfers, and the
+        // `DA` tables as its transferbase. Its Tempora redirect table is empty: no line of
+        // `Tabulae/Tempora/Generale.txt` is tagged `1954` or `DA`.
+        if editio.effective(for: rite) == .e1954, let tables = edition1954 {
+            var calendar = SanctoralCalendar(
+                entries: tables.calendar, transferTable: tables.transferTable,
+                temporaRedirect: tables.temporaRedirect, baseTransferTable: tables.baseTransferTable
+            )
+            calendar.editio = .e1954
+            return calendar
+        }
         switch rite {
         case .romanus, .ambrosianus:
             // (The Ambrosian rite reads no DO calendar: `AmbrosianCalendar` is its own.

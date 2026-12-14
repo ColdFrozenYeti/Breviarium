@@ -25,7 +25,14 @@ func englishComparisonTexts(_ unit: BreviariumKit.Unit) -> [String] {
     case .antiphon(_, let english): return [english].compactMap { $0 }
     case .prose(_, let english): return [english].compactMap { $0 }
     case .psalmTitle(_, let english): return [english].compactMap { $0 }.filter { !$0.isEmpty }
-    case .lesson(let paragraph): return paragraph.english ?? []
+    case .lesson(let paragraph):
+        // A source line that starts in lower case goes on from the one before, as DO prints
+        // it ("…induced him" / "to", the English `Sancti/01-29`'s fourth lesson).
+        var lines: [String] = []
+        for line in paragraph.english ?? [] {
+            if let last = lines.last, line.first?.isLowercase == true { lines[lines.count - 1] = last + " " + line } else { lines.append(line) }
+        }
+        return lines
     case .englishNote: return []
     case .englishPsalm(let verses):
         return verses.map { verse in
@@ -63,7 +70,7 @@ private nonisolated(unsafe) let englishChrome: [Regex<AnyRegexOutput>] = [
     try! Regex(#"[℣℟]\."#),
     try! Regex(#"\bAnt\."#),
     try! Regex(#"‡"#),
-    try! Regex(#"^\s*(Start|Psalms|Chapter Hymn Verse|Canticle: Magnificat|Weekday Intercessions|Prayer|Conclusion)\b"#),
+    try! Regex(#"^\s*(Start|Psalms|Chapter Hymn Verse|Canticle: Magnificat|Sunday and Weekday Intercessions|Sunday Intercessions|Weekday Intercessions|Prayer|Conclusion)\b"#),
     try! Regex(#"^\s*Hymn\b"#),    // the hymn label, left at the start once the heading is gone
     try! Regex(#"^\s*Verse \(taking the place of the Chapter\)"#),    // DO's group heading in the Easter Octave
     try! Regex(#"Canticle of the Blessed Virgin Luke\s*-?\d*"#),
@@ -95,6 +102,9 @@ private nonisolated(unsafe) let englishChrome: [Regex<AnyRegexOutput>] = [
     try! Regex(#"^\s*Regula vel Evangelium"#),
     // All Souls' Dominican Prime: DO's label "Incipit specialis" on its opening.
     try! Regex(#"^\s*(Incipit )?specialis\b"#),
+    // 2.0 Beta 1: the label of Holy Saturday's Vespers before 1955 (`Tempora/Pasc0-0`'s
+    // `#Sabbato Sancto special Paschal Vespera`), in both columns.
+    try! Regex(#"^\s*Sabbato Sancto special Paschal Vespera\b"#),
     // The Dominican first Vespers' "Hymn" label inside the chapter's row, after the
     // responsory.
     try! Regex(#"\bHymn\b(?= |$)"#),
@@ -118,13 +128,14 @@ private nonisolated(unsafe) let latinChrome: [Regex<AnyRegexOutput>] = [
     try! Regex(#"[℣℟]\."#),
     try! Regex(#"\bAnt\."#),
     try! Regex(#"‡"#),
-    try! Regex(#"^\s*(Incipit|Psalmi|Capitulum Hymnus Versus|Canticum: Magnificat|Preces Feriales|Oratio|Conclusio)\b"#),
+    try! Regex(#"^\s*(Incipit|Psalmi|Capitulum Hymnus Versus|Canticum: Magnificat|Preces Dominicales et Feriales|Preces Dominicales|Preces Feriales|Oratio|Conclusio)\b"#),
     try! Regex(#"Canticum B\. Mariæ Virginis Luc\.\s*-?\d*"#),
     try! Regex(#"^\s*Hymnus\b"#),
     try! Regex(#"^\s*Responsorium\b"#),
     try! Regex(#"^\s*Versus \(In loco Capituli\)"#),
     try! Regex(#"^\s*(Capitulum Responsorium Versus|Capitulum Responsorium|Capitulum Versus|Lectio brevis|Completorium singulare|Suffragium|Canticum: Benedictus|De Officio Capituli|Litaniæ|Canticum: Nunc dimittis|Antiphona finalis B\. ?M\. ?V\.|Antiphona finalis|Antiphonae finalis|Regula vel Evangelium)\b"#),
     try! Regex(#"^\s*(Incipit )?specialis\b"#),
+    try! Regex(#"^\s*Sabbato Sancto special Paschal Vespera\b"#),
     try! Regex(#"\bHymnus\b(?= |$)"#),
     try! Regex(#"Canticum Simeonis Luc\.\s*-?[\d:-]*"#),
     try! Regex(#"Canticum Zachariæ Luc\.\s*-?[\d:-]*"#),
@@ -224,7 +235,10 @@ func englishAudit(hour: Hour, rows: [BilingualRow]) -> EnglishAuditResult {
         .compactMap { leftovers(cells: [collapsedWhitespace(LatinOrthography.normalize($0))], ours: oursNormalized, chrome: englishChrome).first }
     // The first row is the day title above DO's table: the app's title block, checked
     // elsewhere, so the Latin coverage starts at the table.
-    result.uncoveredLatin = leftovers(cells: Array(latinRows.dropFirst()), ours: oursLatin, chrome: latinChrome)
+    // Ours normalised as DO's cells are: a dagger the antiphon's incipit sets after a comma
+    // (1954, "Afférte Dómino, ‡ fílii Dei: *") is moved by the normalisation's flexa rule.
+    let oursLatinNormalized = oursLatin + oursLatin.map { collapsedWhitespace(LatinOrthography.normalize($0)) }
+    result.uncoveredLatin = leftovers(cells: Array(latinRows.dropFirst()), ours: oursLatinNormalized, chrome: latinChrome)
     return result
 }
 

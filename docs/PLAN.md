@@ -4276,3 +4276,82 @@ upright), *Epistolella* repeated above its reference, and three *Amen*s without 
 stop. `rubrics-ambrosian-compline.md` §2 records each rule. The Ambrosian tests pass.
 The user then confirmed both editorial choices: no accents added to the written-out prayers,
 and the *Glória Patri*'s asterisks where the Roman office puts them.
+
+## 2.0 Beta 1: the 1954 office
+
+### M0–M6 in progress (12–13 December 2026)
+
+The plan (`2.0_Beta_1_plan.md`) was approved on 12 December 2026. M0 and M1
+(`rubrics-da1954.md`) were done that day, then M3 (the `Editio` in the Kit, 1962
+unchanged), M2 (the 1954 fixtures, 402 MB) and most of M4–M6.
+
+On 13 December every hour, Matins included, passed DO for every day of 2026 and 2028 and
+the 2044 hold-out, and for 2029 and 2038 at every seventh day. What those years brought
+in, all under 1954 unless noted:
+- **Matins**: the Te Deum on a simplex and in the octaves of Corpus Christi and the Sacred
+  Heart; the Paschal Sunday nocturns' own antiphons; the Scripture transfers
+  (`resolveitable`), with a transferred lesson's responsory yielding to the winner's
+  (27 November 2026) and otherwise taken from the occurring Scripture (12 February 2044);
+  a commemorated vigil's heading in the column's language; St Bernard's lesson for Our
+  Lady's Saturday in the Nativity octave (9 September 2028); a doubled Latin *Glória
+  Patri* paired with the English's one (21 May 2044).
+- **Calendar**: in a leap year January and early February come from the next letter's
+  and the next Easter date's transfer files (`Directorium.pm:154-161`; the sixth Sunday
+  after Epiphany on 13 February 2044), shared with 1962 and the Order; St Matthias' vigil
+  off 23 February in a leap year; a saint transferred away leaves a I. classis temporal
+  office no other saint (2 July 2038).
+- **Vespers and Compline**: the hymn doxology follows the evening's commemoration (11
+  June 2029); tomorrow's weekday only for tomorrow's own files (St Liborius, 22 July
+  2044); the winner's Commune for a commemorated office's conditions (29 July 2033);
+  All Souls' Compline on every eve of All Souls' (1 November 2044).
+- **DO's data**: the English psalm list of the Patronage of St Joseph names Psalm 8 where
+  the Latin has 6. The app keeps the Latin's psalm; the audit accepts the page because it
+  matches DO with the correction off, as the Dominican audit does.
+
+Oracle audits gained seven 1954 jobs (the day hours in two, Matins in four, the 2044
+hold-out). The Pius XII psalter, the Little Office, the Office of the Dead and the
+Martyrology under 1954 join when they pass.
+
+### CI, the Pius XII psalter, M7 and M8 (13 December 2026, evening)
+
+The first CI round over 2025-2040 found about 25 more 1954 dates, fixed in 8492720; the
+next round passed every 1954, 1962 and Dominican audit. Then, all under 1954:
+- **The Pius XII psalter**: every hour of 2026 passed but Compline in the Triduum, where
+  Psalm 50 is *[4]* after the *Nunc dimittis*: DO's counter skips the Gospel canticles
+  (`horasscripts.pl:638`). The Vulgate audit doesn't compare the numbers, so it hadn't
+  shown.
+- **The Little Office**: its little hours and Compline (`[Special …]`) say the first
+  antiphon only to its asterisk (`loadspecial`); Lauds and Vespers end with the
+  *Commemoratio de Sanctis* (*Ecce Dóminus véniet* in Advent, without its alleluia from
+  Septuagesima); "Ave only" leaves the *Pater* and *Credo* out of Matins' opening; the
+  final Marian antiphon follows the day's season, not the votive's; the Litanies on a
+  Rogation day only where DO's `$scriptura` is set (12 May 2026, not the 11th or 13th);
+  a votive's `tempore` takes today's date (*Alma Redemptóris* on 1 February 2026, *Sub
+  tuum* and the *Salve Regína* on Holy Saturday); the alleluias kept at first Vespers of
+  Septuagesima only on the Saturday.
+- **The Office of the Dead**: always doubled; no suffrage ("Omit … Suffragium"); a
+  Scripture transfer reaches its first nocturn as it does the day's office, except that
+  on a day whose own Scripture begins a book, Job's lessons follow the transferred
+  incipit (`%winit = %w`, Micheas then Job on 23 November 2026).
+- **Both**: a day *a capitulo* keeps the day's psalms and antiphons under the votive (St
+  Clement, 23 November 2026), with the votive's doubling and *Réquiem ætérnam*.
+- **The Martyrology**: `edition1954Martyrology` checks the plain `Martyrologium` against
+  every 1954 Prime page and the 2044 hold-out; the app reads it under *1954*.
+- **M8**: the *Editio* row (Settings, under *Romanus*), saved and shared with the widgets,
+  which with the reminders and the Kalendarium follow it; `Edition1954UITests` (Settings,
+  every hour of 16 September 2026, English, the largest text size, both votives, the
+  Martyrology, the Kalendarium) in the `theme-votive-ambrosian` group; release notes and
+  About.
+
+Oracle audits now run the Pius XII psalter in every 1954 job, the 1954 Martyrology with
+the hold-out, and two new jobs for the Little Office and the Office of the Dead.
+
+### The 1954 title block (2026-12-14)
+
+Measuring `Edition1954UITests`' captures showed the title block still 1962's: *III.
+classis* where DO prints *Semiduplex*, and the 1960 line under the title. Ported DO's
+`rankname` for 1954 (`RankDisplayName1954`) and its `$officename[2]` (`DayHeadLine1954.swift`),
+with the Vespers concurrence's note (`VespersHead1954`); the Kalendarium abbreviates the
+1954 ranks. `Edition1954TitleAuditOracleTests` compares the head of every DO page, every
+hour 2025-2040 and both votives: all pass. One fix outside the title block, 1954 only:
+tomorrow's office at Vespers keeps All Souls on a Saturday (`Occurrence.resolve(tomorrow:)`).

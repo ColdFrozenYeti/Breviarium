@@ -29,7 +29,7 @@ struct WidgetGalleryView: View {
         let shared = shared
         return Self.office?.day(
             CanonicalHour.forTimeOfDay(clockHour: clockHour), day: date.day, month: date.month, year: date.year,
-            rite: shared.rite, officium: shared.officium, psalter: shared.psalter
+            rite: shared.rite, officium: shared.officium, psalter: shared.psalter, editio: shared.editio.effective(for: shared.rite)
         )
     }
 

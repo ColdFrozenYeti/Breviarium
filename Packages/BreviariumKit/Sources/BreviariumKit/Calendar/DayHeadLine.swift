@@ -28,7 +28,9 @@ extension LiturgicalCalendarEngine {
         )
         var trank = rank(tname)
         func temporalTitle(_ path: String, _ rank: OfficeRank) -> String {
-            rank.title + HourAssembler.monthdayTitleSuffix(office: path, day: day, month: month, year: year, tomorrow: false)
+            rank.title + HourAssembler.monthdayTitleSuffix(
+                office: path, day: day, month: month, year: year, tomorrow: false, modernStyle: context.editio == .e1962
+            )
         }
         let temporalRule = rule(tname)
 

@@ -39,11 +39,11 @@ public struct KalendariumEntry: Equatable, Sendable {
 public enum Kalendarium {
     /// Every day of a month under a rite read from Divinum Officium (Roman or Dominican).
     public static func month(
-        year: Int, month: Int, rite: Rite, corpus: OfficeCorpus, sanctoralCalendar: SanctoralCalendar
+        year: Int, month: Int, rite: Rite, editio: Editio = .e1962, corpus: OfficeCorpus, sanctoralCalendar: SanctoralCalendar
     ) -> [KalendariumEntry] {
         days(year: year, month: month).compactMap { day, m, y in
             let context = ConditionalContextBuilder.build(
-                day: day, month: m, year: y, ad: "Laudes", rubrica: rite.doVersion, corpus: corpus, sanctoralCalendar: sanctoralCalendar
+                day: day, month: m, year: y, ad: "Laudes", rubrica: rite.doVersion(editio: editio), corpus: corpus, sanctoralCalendar: sanctoralCalendar
             )
             let engine = LiturgicalCalendarEngine(corpus: corpus, context: context, sanctoralCalendar: sanctoralCalendar)
             guard let office = engine.day(day: day, month: m, year: y) else { return nil }
@@ -103,11 +103,34 @@ public enum Kalendarium {
         (#"\bEvangelistæ\b"#, "Evang."),
     ]
 
-    /// `"III. classis"` as `"III"`; any other rank line as it is.
+    /// `"III. classis"` as `"III"`, and the Easter and Pentecost octaves' `"Dies Octavæ I.
+    /// classis"` as `"I"`; a 1954 rank in an Ordo's abbreviation (`rank1954Abbreviation`);
+    /// any other rank line as it is.
     static func classis(of line: String?) -> String? {
         guard let line, !line.isEmpty else { return nil }
-        if line.hasSuffix(". classis") { return String(line.dropLast(". classis".count)) }
+        if let short = rank1954Abbreviation(line) { return short }
+        if line.hasSuffix(". classis") {
+            return line.dropLast(". classis".count).split(separator: " ").last.map(String.init)
+        }
         return line
+    }
+
+    /// The 1954 rank names (`RankDisplayName1954`) short enough for the row's class
+    /// column: a double or a Sunday of the I or II class as *I cl.* or *II cl.* (bold, as
+    /// the 1962 I and II), then *dupl. maj.*, *dupl.*, *semid.*, *simpl.*, *fer. maj.* and
+    /// *fer. priv.*; an octave's order and a vigil's class are left out. `nil` for a line
+    /// that isn't a 1954 rank.
+    static func rank1954Abbreviation(_ line: String) -> String? {
+        func has(_ pattern: String) -> Bool { line.range(of: pattern, options: .regularExpression) != nil }
+        if has(#"^Duplex I\. classis|^Semiduplex Dominica I\. classis"#) { return "I cl." }
+        if has(#"^Duplex II\. classis|^Semiduplex Dominica II\. classis"#) { return "II cl." }
+        if has("^Duplex majus") { return "dupl. maj." }
+        if has("^Duplex") { return "dupl." }
+        if has("^Semiduplex") { return "semid." }
+        if has("^Simplex") { return "simpl." }
+        if has("^Feria major") { return "fer. maj." }
+        if has("^Feria privilegiata") { return "fer. priv." }
+        return nil
     }
 
     private static func days(year: Int, month: Int) -> [(Int, Int, Int)] {

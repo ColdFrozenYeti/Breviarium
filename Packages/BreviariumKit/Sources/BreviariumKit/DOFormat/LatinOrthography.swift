@@ -148,3 +148,56 @@ public enum LatinOrthography {
         )
     }
 }
+
+extension LatinOrthography {
+    /// DO's `spell_var` for every version but the 1960 family (`horascommon.pl:2201-2212`,
+    /// applied to the whole Latin page at display, `webdia.pl:688`): *Génitrix* for
+    /// *Génetrix* and *quotídie* for *cotídie*. The bundle carries the 1960 spelling
+    /// *eúndem* (`normalizeLine`), which DO makes only for 1960, so the 1954 page gets
+    /// the sources' *eúmdem* back (no Latin source has "er eúndem" of its own). The I for
+    /// J stays: `CLAUDE.md` asks for I in every Latin text.
+    public static func divinoAfflatuSpelling(_ text: String) -> String {
+        var text = text
+        text = text.replacingOccurrences(of: "Génetrix", with: "Génitrix")
+        text = text.replacingOccurrences(of: "Genetrí", with: "Genitrí")
+        text = text.replacingOccurrences(of: #"\bco(t[ií]d[ií])"#, with: "quo$1", options: .regularExpression)
+        text = text.replacingOccurrences(of: "er eúndem", with: "er eúmdem")
+        return text
+    }
+}
+
+extension Unit {
+    /// The unit with `transform` applied to its Latin text only.
+    func mappingLatin(_ transform: (String) -> String) -> Unit {
+        switch self {
+        case .rubric(let text, let english): return .rubric(transform(text), english: english)
+        case .versicleResponse(let versicle, let response, let versicleEnglish, let responseEnglish):
+            return .versicleResponse(
+                versicle: transform(versicle), response: transform(response), versicleEnglish: versicleEnglish, responseEnglish: responseEnglish
+            )
+        case .verse(let reference, let first, let second, let firstEnglish, let secondEnglish):
+            return .verse(
+                reference: reference, firstHalf: transform(first), secondHalf: transform(second),
+                firstHalfEnglish: firstEnglish, secondHalfEnglish: secondEnglish
+            )
+        case .antiphon(let text, let english): return .antiphon(transform(text), english: english)
+        case .prose(let text, let english): return .prose(transform(text), english: english)
+        case .psalmTitle(let text, let english): return .psalmTitle(transform(text), english: english)
+        case .englishPsalm, .englishNote: return self
+        case .lesson(let paragraph):
+            return .lesson(LessonParagraph(lines: paragraph.lines.map(transform), english: paragraph.english))
+        }
+    }
+}
+
+extension Hour {
+    /// The hour with `transform` applied to all its Latin text.
+    func mappingLatin(_ transform: (String) -> String) -> Hour {
+        var hour = self
+        hour.prelude = hour.prelude.map { $0.mappingLatin(transform) }
+        for index in hour.sections.indices {
+            hour.sections[index].units = hour.sections[index].units.map { $0.mappingLatin(transform) }
+        }
+        return hour
+    }
+}

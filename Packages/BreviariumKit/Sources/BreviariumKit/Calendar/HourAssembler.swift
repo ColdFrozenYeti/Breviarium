@@ -81,7 +81,8 @@ public struct HourAssembler {
         } else {
             marked = assembleUnmarked(hour, day: day, month: month, year: year, priest: priest, officium: officium).map(InlineRubrics.marking)
         }
-        return hour == .completorium && context.rite != .ambrosianus ? marked.map(Self.complineResponses) : marked
+        let responded = hour == .completorium && context.rite != .ambrosianus ? marked.map(Self.complineResponses) : marked
+        return context.editio == .e1954 ? responded.map { $0.mappingLatin(LatinOrthography.divinoAfflatuSpelling) } : responded
     }
 
     /// Compline's blessing and absolutions as their parts are said (1.4): the blessing
@@ -150,7 +151,11 @@ public struct HourAssembler {
             let votive = OccurrenceResult(
                 sanctoralWins: false, winningPath: path, winningRank: rank, isSunday: Computus.dayOfWeek(day: day, month: month, year: year) == 0
             )
+            let dayACapitulo = result.aCapitulo
             result = ConcurrenceResult(isFirstVespersOfTomorrow: result.isFirstVespersOfTomorrow, vespersOffice: votive)
+            // Before 1955 DO keeps the day's *a capitulo* (`$antecapitulum`) under a votive:
+            // its Vespers say the day's antiphons and psalms (St Clement, 23 November 2026).
+            if context.editio == .e1954 { result.aCapitulo = dayACapitulo }
         }
         let winner = result.vespersOffice
 
@@ -186,6 +191,17 @@ public struct HourAssembler {
                 isVespersOrCompline: true
             )
             if keepsEasterSaturday { contentContext.tempore = context.tempore }
+            // Before 1955 a votive's `tempore` takes tomorrow's week but today's date and
+            // weekday (`get_tempus_id` after the votive swap): the Little Office's Compline
+            // keeps *Alma Redemptóris* on the eve of the Purification (1 February 2026) and
+            // says *Sub tuum* and the *Salve Regína* on Holy Saturday, "Vigilia Paschalis"
+            // (4 April 2026).
+            if context.editio == .e1954, officium != .diei {
+                contentContext.tempore = TemporalCycle.tempusID(
+                    weekName: weekName, rubrica: context.rubrica, month: month, day: day,
+                    dayOfWeek: Computus.dayOfWeek(day: day, month: month, year: year), isVespersOrCompline: true
+                )
+            }
         } else {
             weekName = TemporalCycle.weekName(day: day, month: month, year: year)
         }
@@ -232,8 +248,30 @@ public struct HourAssembler {
 
         // `specials.pl:36-37`: an office's own `[Special <hour>]` replaces the whole hour
         // (the Triduum's Compline, All Souls' little hours).
-        if hour != .vesperae {
-            let specialSection = "Special \(hour.doName)" + (hour == .laudes ? " 2" : "")
+        // At Vespers (`$vespera`'s index) before 1955 only: Holy Saturday's short Vespers,
+        // Easter's `[Special Vespera 1]` (4 April 2026).
+        // Before 1955 All Souls' takes Compline from All Saints' when it falls on the Monday
+        // (`horascommon.pl:297-305`, the Office of the Dead "from 1911 to 1959"): Sunday 1
+        // November 2026 ends with its *Special Completorium*.
+        if context.editio == .e1954, hour == .completorium, officium == .diei, context.rite == .romanus {
+            let allSouls = "Sancti/11-02"
+            if Self.isEveOfAllSouls(day: day, month: month, year: year),
+                resolver.sectionExists(path: allSouls, section: "Special Completorium"),
+                let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: allSouls))
+            {
+                // Its own rule ("Requiem gloria") governs the hour.
+                var souls = macroContext
+                souls.winningRank = rank
+                souls.winningRule = resolver.resolve(path: allSouls, section: "Rule")
+                return assembleSpecialHour(
+                    path: allSouls, section: "Special Completorium",
+                    resolver: SectionResolver(corpus: corpus, context: contentContext, macroContext: souls), macroContext: souls,
+                    englishResolver: englishCorpus.map { SectionResolver(corpus: $0, context: contentContext, macroContext: souls, isEnglish: true) }
+                )
+            }
+        }
+        if hour != .vesperae || context.editio == .e1954 {
+            let specialSection = "Special \(hour.doName)" + (hour == .laudes ? " 2" : hour == .vesperae ? (result.isFirstVespersOfTomorrow ? " 1" : " 3") : "")
             if resolver.sectionExists(path: winner.winningPath, section: specialSection) {
                 return assembleSpecialHour(
                     path: winner.winningPath, section: specialSection, resolver: resolver, macroContext: macroContext,
@@ -258,6 +296,10 @@ public struct HourAssembler {
         } ?? [:]
 
         var sections: [Section] = []
+        var oratioHasCommemorations = false
+        var litaniaSaid = false
+        var specialConclusioSaid = false
+        var precesDominicalesPart = 0
         let matins = hour == .matutinum
             ? matinsDay(winner: winner, macroContext: macroContext, resolver: resolver, day: day, month: month, year: year) : nil
         for group in groups {
@@ -269,9 +311,29 @@ public struct HourAssembler {
             }
             switch group.name {
             case "Incipit":
-                guard !Self.ruleOmits(rule: macroContext.winningRule, keyword: "Incipit", atMatins: hour == .matutinum) else { continue }
+                guard !Self.ruleOmits(rule: macroContext.winningRule, keyword: "Incipit", atMatins: hour == .matutinum) else {
+                    if let section = secretoIncipit(hour: hour, winner: winner, resolver: resolver, englishResolver: englishResolver) {
+                        sections.append(section)
+                    }
+                    continue
+                }
                 var latinLines = group.lines
                 var englishLines = englishGroups[group.name]?.lines
+                // `specials.pl:128-141`: "Ave only" (the Little Office) leaves out the lines
+                // with the *Pater noster* and the *Credo*: its Matins open with the *Ave* alone.
+                if context.editio == .e1954, macroContext.winningRule.range(of: "Ave only", options: .caseInsensitive) != nil {
+                    // The English lines are already in English: the same lines go.
+                    func aveOnly(_ lines: [String]) -> [String] {
+                        lines.filter { $0.range(of: "Pater|Credo|Our Father|I believe in God", options: .regularExpression) == nil }
+                    }
+                    if let english = englishLines, english.count == latinLines.count {
+                        let kept = latinLines.indices.filter { latinLines[$0].range(of: "Pater|Credo", options: .regularExpression) == nil }
+                        englishLines = kept.map { english[$0] }
+                    } else {
+                        englishLines = englishLines.map(aveOnly)
+                    }
+                    latinLines = aveOnly(latinLines)
+                }
                 // `horasscripts.pl:150-156`, `versiculum_ante_laudes`: the Dominican Lauds
                 // open with the office's `[Versum 0]` (`getantvers('Versum', 0)`).
                 if let index = latinLines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "&versiculum_ante_laudes" }) {
@@ -281,7 +343,15 @@ public struct HourAssembler {
                         englishLines?.replaceSubrange(englishIndex...englishIndex, with: versum.english ?? versum.latin)
                     }
                 }
-                sections.append(Section(kind: .introductio, units: Self.unitsFromLines(latinLines, english: englishLines)))
+                var units = Self.unitsFromLines(latinLines, english: englishLines)
+                // Before 1955 the Latin can carry a rubric the English hasn't (Compline's
+                // *Iube, domne*, `(rubrica divino)$rubrica Jube`): pair what matches.
+                if context.editio == .e1954, let englishLines,
+                    Self.unitsFromLines(latinLines).count != Self.unitsFromLines(englishLines).count
+                {
+                    units = Self.kindAlignedMerge(Self.unitsFromLines(latinLines), Self.unitsFromLines(englishLines))
+                }
+                sections.append(Section(kind: .introductio, units: units))
             case "Psalmi" where hour == .laudes:
                 sections.append(assembleLaudsPsalmodia(winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver))
             case "Capitulum Hymnus Versus" where hour == .laudes:
@@ -293,6 +363,30 @@ public struct HourAssembler {
             case "Psalmi" where !hour.isMajor:
                 sections.append(assembleMinorPsalmodia(
                     hour: hour, winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver
+                ))
+            case "Psalmi" where hour == .vesperae && result.aCapitulo.map(aCapituloHasAntiphons) == true:
+                // Before 1955, *a capitulo de sequenti* (`horascommon.pl:1253-1290`): today's
+                // antiphons and psalms, at its second Vespers, before tomorrow's chapter.
+                let preceding = result.aCapitulo!
+                var precedingContext = macroContext
+                precedingContext.winningRank = preceding.winningRank
+                precedingContext.winningRule = SectionResolver(corpus: corpus, context: context).resolve(path: preceding.winningPath, section: "Rule")
+                precedingContext.isFirstVespers = false
+                precedingContext.weekName = TemporalCycle.weekName(day: day, month: month, year: year)
+                // Under a votive (`$duplex` and `$rule` are the votive's): the Little Office
+                // doesn't double, the Office of the Dead doubles and says *Réquiem ætérnam*
+                // for the *Glória Patri* (23 November 2026).
+                if officium != .diei {
+                    precedingContext.winningRank = winner.winningRank
+                    if macroContext.winningRule.range(of: "Requiem gloria", options: .caseInsensitive) != nil {
+                        precedingContext.winningRule += "\nRequiem gloria"
+                    }
+                }
+                sections.append(assemblePsalmodia(
+                    office: preceding.winningPath, resolver: SectionResolver(corpus: corpus, context: context, macroContext: precedingContext),
+                    macroContext: precedingContext, dayOfWeek: macroContext.dayOfWeek,
+                    englishResolver: englishCorpus.map { SectionResolver(corpus: $0, context: context, macroContext: precedingContext, isEnglish: true) },
+                    aCapitulo: true, doublingPath: officium != .diei ? winner.winningPath : nil
                 ))
             case "Psalmi":
                 sections.append(assemblePsalmodia(
@@ -311,7 +405,7 @@ public struct HourAssembler {
                 var units = Self.unitsFromLines(group.lines, english: englishGroups[group.name]?.lines)
                 // `&Dominus_vobiscum` after the preces, without a priest: line 5 of
                 // `[Dominus]`, once (`horasscripts.pl:112-128`, `$precesferiales`).
-                if !priest, sections.contains(where: { $0.kind == .precesFeriales && !$0.units.isEmpty }),
+                if !priest, sections.contains(where: { ($0.kind == .precesFeriales || $0.kind == .precesDominicales) && !$0.units.isEmpty }),
                     let index = units.firstIndex(where: { if case .versicleResponse = $0 { true } else { false } }),
                     let rubric = ScriptMacros.resolve("Dominus_vobiscum2", context: macroContext, resolver: resolver)
                 {
@@ -324,7 +418,12 @@ public struct HourAssembler {
                 // priority via `oratioLocation` -- see its own doc comment for the exact
                 // office-then-Commune order (not a simple indexed-then-plain fallback).
                 let ind = hour == .vesperae ? (macroContext.isFirstVespers ? 1 : 3) : 2
-                let oratioOffice = oratioDominicaOffice(rule: macroContext.winningRule, weekName: macroContext.weekName)
+                // `orationes.pl:56`: before 1955 an Ember day's Vespers has the Sunday's
+                // collect (Ember Friday of Advent, *Aurem tuam*, 18 December 2026).
+                let emberVespers = context.editio == .e1954 && hour == .vesperae
+                    && winner.winningRank.title.range(of: "Quattuor", options: .caseInsensitive) != nil
+                    && !macroContext.weekName.hasPrefix("Pasc7")
+                let oratioOffice = (oratioDominicaOffice(rule: macroContext.winningRule + (emberVespers ? "\nOratio Dominica" : ""), weekName: macroContext.weekName))
                     .map { context.rite.adjusted($0, latin: corpus) } ?? winner.winningPath
                 // `orationes.pl:70-71`: at Matins the office's own `[Oratio Matutinum]` first
                 // (the Triduum's collect, without the Lauds preamble).
@@ -378,12 +477,16 @@ public struct HourAssembler {
                     // anything -- that's an unrelated system; the chained content here is
                     // already embedded in this same section's own raw text either way.
                     // Only at the major hours (`orationes.pl:217`, `$horamajor`).
-                    if hour.isMajor, macroContext.winningRule.range(of: "Sub unica conc", options: .caseInsensitive) != nil {
+                    let subUnica = hour.isMajor && macroContext.winningRule.range(of: "Sub unica conc", options: .caseInsensitive) != nil
+                    // Before 1955 the last conclusion is held back (`$addconclusio`) and said
+                    // only at the very end, below (30 June 2026: St Peter's *Qui vivis* goes
+                    // before the Baptist's octave).
+                    if subUnica, context.editio != .e1954 {
                         (named, englishCollect) = Self.strippingTrailingDoxologyMacro(named, english: englishCollect)
                     }
                     var oratioUnits: [Unit] = []
                     if macroContext.winningRule.range(of: "Limit.*?Oratio", options: [.regularExpression, .caseInsensitive]) == nil {
-                        let precesSaid = sections.contains { $0.kind == .precesFeriales && !$0.units.isEmpty }
+                        let precesSaid = sections.contains { ($0.kind == .precesFeriales || $0.kind == .precesDominicales) && !$0.units.isEmpty }
                         oratioUnits = oratioPreamble(
                             precesSaid: precesSaid, resolver: resolver, englishResolver: englishResolver, macroContext: macroContext, winner: winner
                         )
@@ -407,9 +510,7 @@ public struct HourAssembler {
                     // 145 after the *Pater noster* at Vespers (`Commune/C9` `[Oratio_a_porta]`,
                     // which 1960 omits) and Psalm 129 at Matins, numbered on from the hour's
                     // psalms: "Psalmus 145 [6]", "Psalmus 129 [10]".
-                    let psalmsSaid = sections.flatMap(\.units).filter { unit in
-                        if case .psalmTitle(let title, _) = unit { title.hasPrefix("Psalmus") || title.hasPrefix("Canticum") } else { false }
-                    }.count
+                    let psalmsSaid = psalmsCounted(sections)
                     oratioUnits = oratioUnits.flatMap { unit -> [Unit] in
                         guard case .prose(let text, _) = unit, let match = text.firstMatch(of: /^&psalm\((\d+)\)$/) else { return [unit] }
                         let (title, content) = psalmUnits(
@@ -419,9 +520,20 @@ public struct HourAssembler {
                     }
                     // Commemorations only at the major hours (`orationes.pl`, `$horamajor`).
                     if hour.isMajor, officium == .diei, !Self.ruleOmits(rule: macroContext.winningRule, keyword: "Commemoratio") {
-                        oratioUnits.append(contentsOf: assembleCommemorations(
+                        let before = oratioUnits.count
+                        defer { oratioHasCommemorations = oratioUnits.count > before }
+                        let commemorationUnits = assembleCommemorations(
                             day: day, month: month, year: year, winningRank: winner.winningRank, resolver: resolver, macroContext: macroContext,
                             englishResolver: englishResolver, winnerPath: winner.winningPath
+                        )
+                        if subUnica, context.editio == .e1954, !commemorationUnits.isEmpty {
+                            oratioUnits = Self.droppingCollectConclusion(oratioUnits)
+                        }
+                        oratioUnits.append(contentsOf: commemorationUnits)
+                    }
+                    if hour.isMajor, officium == .parvumBMV {
+                        oratioUnits.append(contentsOf: littleOfficeCommemoration(
+                            winnerPath: winner.winningPath, resolver: resolver, englishResolver: englishResolver, macroContext: macroContext
                         ))
                     }
                     sections.append(Section(kind: .oratio, units: oratioUnits))
@@ -430,12 +542,11 @@ public struct HourAssembler {
                 day: day, month: month, year: year, macroContext: macroContext, winnerPath: winner.winningPath,
                 officium: officium, dayWinnerPath: dayWinnerPath
             ):
-                let psalmsSaid = sections.flatMap(\.units).filter { unit in
-                    if case .psalmTitle(let title, _) = unit { title.hasPrefix("Psalmus") || title.hasPrefix("Canticum") } else { false }
-                }.count
+                let psalmsSaid = psalmsCounted(sections)
                 sections.append(contentsOf: assembleLitaniae(
                     resolver: resolver, macroContext: macroContext, englishResolver: englishResolver, psalmsSaid: psalmsSaid
                 ))
+                litaniaSaid = true
                 // The Office of the Dead's own conclusion follows the Litanies (`specials.pl:378`).
                 if macroContext.winningRule.range(of: "Special Conclusio", options: .caseInsensitive) != nil { fallthrough }
             case "Conclusio":
@@ -466,9 +577,25 @@ public struct HourAssembler {
                             .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
                     }
                     sections.append(Section(kind: .conclusio, units: Self.unitsFromLines(ownConclusio, english: englishOwnConclusio)))
+                    specialConclusioSaid = true
                     continue
                 }
                 guard !Self.ruleOmits(rule: macroContext.winningRule, keyword: "Conclusio") else { continue }
+                // Before 1955, when Vespers of the Dead follow (`specials.pl:386-395`): the
+                // winner's rule says so at its second Vespers (All Saints, 1 November 2026,
+                // not on a Saturday), or the transfer table's `dirge3=11-03;;DA`
+                // (`Transfer/e.txt`) puts All Souls' on the Monday after a Sunday 2 November.
+                if context.editio == .e1954, hour == .vesperae, !winner.winningRank.communeReference.contains("C9"),
+                    (macroContext.winningRule.range(of: "Vesperae Defunctorum", options: .caseInsensitive) != nil && !macroContext.isFirstVespers)
+                        || (month == 11 && day == 2 && Computus.dayOfWeek(day: day, month: month, year: year) == 0)
+                {
+                    func lines(_ r: SectionResolver) -> [String] {
+                        r.resolve(path: SectionResolver.prayersPath, section: "DefunctV").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                    }
+                    sections.append(Section(kind: .conclusio, units: Self.unitsFromLines(lines(resolver), english: englishResolver.map(lines))))
+                    specialConclusioSaid = true
+                    continue
+                }
                 sections.append(Section(kind: .conclusio, units: Self.unitsFromLines(group.lines, english: englishGroups[group.name]?.lines)))
             case "Capitulum Hymnus Versus":
                 // `specials.pl:60-81`'s own "Capitulum Versum 2" replacement takes
@@ -585,9 +712,7 @@ public struct HourAssembler {
             case "Regula vel Evangelium":
                 sections.append(assembleRegulaVelEvangelium(
                     winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver,
-                    psalmsSaid: sections.flatMap(\.units).filter { unit in
-                        if case .psalmTitle(let title, _) = unit { title.hasPrefix("Psalmus") || title.hasPrefix("Canticum") } else { false }
-                    }.count
+                    psalmsSaid: psalmsCounted(sections)
                 ))
             case "Lectio brevis" where hour == .prima:
                 sections.append(assemblePrimeLectio(winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver))
@@ -604,6 +729,8 @@ public struct HourAssembler {
                     winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver
                 ))
             case "Antiphona finalis":
+                // `specials.pl:314`: none after the Litanies or a special conclusion.
+                if litaniaSaid || specialConclusioSaid { continue }
                 sections.append(assembleAntiphonaFinalis(
                     group: group, englishGroup: englishGroups[group.name], resolver: resolver, macroContext: macroContext,
                     englishResolver: englishResolver
@@ -611,6 +738,31 @@ public struct HourAssembler {
             case "Preces Feriales":
                 if let section = assemblePrecesFeriales(
                     winner: winner, month: month, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver
+                ) {
+                    sections.append(section)
+                }
+            case "Suffragium" where hour == .laudes || hour == .vesperae:
+                // `specials.pl:90-105`: the rule's "Omit … Suffragium" (the Office of the Dead).
+                if Self.ruleOmits(rule: macroContext.winningRule, keyword: "Suffragium", atMatins: false) { continue }
+                if let section = assembleSuffragium(winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver) {
+                    // `delconclusio`: the suffrage takes the conclusion, so the last
+                    // commemoration ends at its collect (St Paul before Septuagesima's
+                    // suffrage, 21 February 2026); a lone collect keeps its own.
+                    // Under one conclusion before 1955 the held conclusion isn't said before
+                    // the suffrage either (`orationes.pl:614`).
+                    let heldConclusion = context.editio == .e1954
+                        && macroContext.winningRule.range(of: "Sub unica conc", options: .caseInsensitive) != nil
+                    if oratioHasCommemorations || heldConclusion, let index = sections.lastIndex(where: { $0.kind == .oratio }) {
+                        sections[index] = Section(kind: .oratio, units: Self.droppingCollectConclusion(sections[index].units))
+                    }
+                    sections.append(section)
+                }
+            case "Preces Dominicales et Feriales", "Preces Dominicales":
+                // Prime's and Compline's preces under 1954 (`Ordinarium/Prima`, `Completorium`).
+                precesDominicalesPart += 1
+                if let section = assemblePrecesDominicales(
+                    part: precesDominicalesPart, winner: winner, day: day, month: month, year: year, resolver: resolver,
+                    macroContext: macroContext, englishResolver: englishResolver
                 ) {
                     sections.append(section)
                 }
@@ -629,7 +781,29 @@ public struct HourAssembler {
             }
             prelude = Self.unitsFromLines(lines, english: englishLines)
         }
+        // `Septuagesima_vesp` (`horas.pl:216-221`) spares the alleluia only on Saturday
+        // evening; a feast's first Vespers on another day of Septuagesima week has none
+        // (`webdia.pl:684`, over the whole page): the Purification on Sunday 1 February 2026.
+        if context.editio == .e1954, hour == .vesperae, macroContext.isFirstVespers, weekName == "Quadp1", macroContext.dayOfWeek != 6 {
+            sections = sections.map { Section(kind: $0.kind, units: $0.units.map(Self.strippingAlleluia)) }
+        }
         return Hour(sections: sections, prelude: prelude)
+    }
+
+    /// `suppress_alleluia` (`LanguageTextTools.pm:39-50`) on one unit, both languages.
+    static func strippingAlleluia(_ unit: Unit) -> Unit {
+        func strip(_ text: String) -> String {
+            text.replacingOccurrences(of: #"[,.]?\s*all[ae]l[uú][ij]a"#, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+        func strip(_ text: String?) -> String? { text.map { strip($0) } }
+        switch unit {
+        case .antiphon(let latin, let english): return .antiphon(strip(latin), english: strip(english))
+        case .prose(let latin, let english): return .prose(strip(latin), english: strip(english))
+        case .versicleResponse(let v, let r, let ve, let re): return .versicleResponse(versicle: strip(v), response: strip(r), versicleEnglish: strip(ve), responseEnglish: strip(re))
+        case .verse(let reference, let a, let b, let ae, let be):
+            return .verse(reference: reference, firstHalf: strip(a), secondHalf: strip(b), firstHalfEnglish: strip(ae), secondHalfEnglish: strip(be))
+        default: return unit
+        }
     }
 
     // MARK: - Skeleton grouping
@@ -772,6 +946,165 @@ public struct HourAssembler {
         return text.replacingCharacters(in: range, with: " ")
     }
 
+    /// `gethymn`'s doxology (`specials/hymni.pl:47-52`, `doxology` `:125-160`): under every
+    /// version but the 1960 family, the hymn's doxology, marked by a `*`, gives way to the
+    /// one the office names (its own `[Doxology]`, its rule's `Doxology=`, or the
+    /// commemorated office's), the Nativity's within the octaves of the Assumption and the
+    /// Immaculate Conception (Sundays excepted for the latter), else the season's. Under
+    /// 1960 the text is returned as it is.
+    func withDoxology(
+        _ hymn: String, office: String, rule: String, commemoratioRule: String = "", macroContext: MacroContext, resolver: SectionResolver
+    ) -> String {
+        guard context.editio == .e1954, hymn.contains("*") else { return hymn }
+        var dox = ""
+        var named = false
+        // DO reads tomorrow's office while `$dayofweek` is tomorrow's and caches it, so at
+        // first Vespers and Compline its conditions see tomorrow's weekday: All Saints'
+        // `[Doxology] (rubrica divino et mense 10 et feria 2)`, Christ the King's, on
+        // Sunday 31 October 2027 (`$month` is still today's).
+        var ownResolver = resolver
+        if macroContext.isFirstVespers, macroContext.hour == .vesperae || macroContext.hour == .completorium, macroContext.year > 0 {
+            let next = Computus.addDays(1, day: macroContext.day, month: macroContext.month, year: macroContext.year)
+            ownResolver.context.feria = Computus.dayOfWeek(day: next.day, month: next.month, year: next.year) + 1
+            ownResolver.context.mense = macroContext.month    // `$month` stays today's
+        }
+        if ownResolver.sectionExists(path: office, section: "Doxology") {
+            dox = ownResolver.resolve(path: office, section: "Doxology")
+            named = true
+        } else {
+            var dname = ""
+            // At Compline DO's `$day` and `$month` are today's again: the Saturday before Advent
+            // III's Compline is within 9-15 December, *Qui natus es de Vírgine* (15 December 2029).
+            let compline = macroContext.hour == .completorium && macroContext.year > 0
+            let day = compline ? macroContext.day : macroContext.officeDay, month = compline ? macroContext.month : macroContext.officeMonth
+            // DO's `$commemoratio`: the first office commemorated today, unless the caller names one.
+            var commemoratioRule = commemoratioRule
+            // At Compline before 1955, `$commemoratio` is the evening's: the concurrent office,
+            // else today's first commemoration (the Sacred Heart's octave under St Ephrem, 17
+            // June 2026: *Qui Corde fundis grátiam*). So at Vespers: under St Barnabas, with St
+            // John of St Facundus commemorated *de sequenti*, the octave's doxology isn't
+            // taken (11 June 2029).
+            if commemoratioRule.isEmpty, context.editio == .e1954, macroContext.hour == .completorium || macroContext.hour == .vesperae,
+                macroContext.year > 0
+            {
+                let vespers = Commemorations(corpus: corpus, context: context, calendar: calendar)
+                    .divinoAfflatuVespers(day: macroContext.day, month: macroContext.month, year: macroContext.year)
+                // DO reads `$commemoratio{Rule}` from the Latin file in both columns: the
+                // English C10 has no *Doxology=Nat* (10 July 2026, before Our Lady's Saturday).
+                let latin = SectionResolver(corpus: corpus, context: resolver.context)
+                if let c = vespers?.concurrent ?? vespers?.commemorations.first(where: { $0.winnersSection == nil && $0.ind == 3 }),
+                    latin.sectionExists(path: c.path, section: "Rule")
+                {
+                    commemoratioRule = latin.resolve(path: c.path, section: "Rule")
+                }
+            } else if commemoratioRule.isEmpty, macroContext.year > 0,
+                let first = Commemorations(corpus: corpus, context: context, calendar: calendar)
+                    .laudsCommemorations(day: macroContext.day, month: macroContext.month, year: macroContext.year).first,
+                resolver.sectionExists(path: first.path, section: "Rule")
+            {
+                commemoratioRule = resolver.resolve(path: first.path, section: "Rule")
+            }
+            if let match = rule.firstMatch(of: /(?i)Doxology=([a-z]+)/) {
+                dname = String(match.1)
+            } else if !macroContext.winningRank.title.contains("Adventus"), let match = commemoratioRule.firstMatch(of: /(?i)Doxology=([a-z]+)/) {
+                dname = String(match.1)
+            } else if (month == 8 && day > 15 && day < 23) || (month == 12 && day > 8 && day < 16 && macroContext.dayOfWeek > 0) {
+                dname = "Nat"
+            } else {
+                dname = Self.tempora(
+                    editio: context.editio, caller: "Doxology", weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, day: day,
+                    officeTitle: macroContext.winningRank.title
+                )
+            }
+            if !dname.isEmpty {
+                named = true
+                if resolver.sectionExists(path: "Psalterium/Doxologies", section: dname) {
+                    dox = resolver.resolve(path: "Psalterium/Doxologies", section: dname)
+                }
+            }
+        }
+        guard named, let star = hymn.firstIndex(of: "*") else { return hymn }
+        return String(hymn[..<star]) + dox
+    }
+
+    /// Whether tomorrow is All Souls' day, before 1955: 2 November unless a Sunday, else
+    /// Monday 3 November. Its Compline is then All Souls' (`horascommon.pl:297-305`,
+    /// `:330-335`: All Saints yields its Compline unless on a Saturday): Tuesday 1
+    /// November 2044 and Sunday 2 November 2025 end with it.
+    static func isEveOfAllSouls(day: Int, month: Int, year: Int) -> Bool {
+        let tomorrow = Computus.addDays(1, day: day, month: month, year: year)
+        let weekday = Computus.dayOfWeek(day: tomorrow.day, month: tomorrow.month, year: tomorrow.year)
+        return tomorrow.month == 11 && ((tomorrow.day == 2 && weekday != 0) || (tomorrow.day == 3 && weekday == 1))
+    }
+
+    /// `specials.pl:106-118`: before 1955, an hour whose *Incipit* is omitted (the
+    /// Triduum, the Office of the Dead) opens with *Pater noster* and *Ave Maria* said
+    /// silently, and the *Credo* at Matins and Prime; not in the Little Office.
+    func secretoIncipit(hour: CanonicalHour, winner: OccurrenceResult?, resolver: SectionResolver, englishResolver: SectionResolver?) -> Section? {
+        guard context.editio == .e1954, !(winner?.winningPath.contains("C12") ?? false) else { return nil }
+        var macros = [hour == .laudes ? "$rubrica Secreto a Laudibus" : "$rubrica Secreto", "$Pater noster", "$Ave Maria"]
+        if hour == .matutinum || hour == .prima { macros.append("$Credo") }
+        func lines(_ resolver: SectionResolver) -> [String] {
+            macros.flatMap { resolver.expandMacroLine($0).split(separator: "\n", omittingEmptySubsequences: false).map(String.init) }
+        }
+        return Section(kind: .introductio, units: Self.unitsFromLines(lines(resolver), english: englishResolver.map(lines)))
+    }
+
+    /// `$duplex` (`horascommon.pl:1629-1637`), from `$dayname[1]`, the winner's title and
+    /// rank name: 1 for an office that isn't a double, 2 for a semidouble, 3 for a double.
+    static func duplexDegree(_ rank: OfficeRank) -> Int {
+        let name = "\(rank.title) \(rank.degreeLabel)"
+        if name.range(of: "duplex", options: .caseInsensitive) == nil { return 1 }
+        return name.range(of: "semiduplex", options: .caseInsensitive) != nil ? 2 : 3
+    }
+
+    /// `$duplexf`: whether the antiphons are said whole before the psalms (doubled). Under
+    /// the 1960 rubrics always; under 1954 only at Matins, Lauds and Vespers of a double
+    /// (`specmatins.pl:224`, `specials/psalmi.pl:14-19`, not for the Office of the Dead
+    /// or by *Matins simplex*), and at the Benedictus and Magnificat of a double or with
+    /// the O antiphons (`horas.pl:521-555`); never at the little hours or Compline.
+    func antiphonsDoubled(hour: CanonicalHour, winner: OccurrenceResult?, rule: String = "", canticle: Bool = false) -> Bool {
+        antiphonsDoubled(hour: hour, rank: winner?.winningRank, path: winner?.winningPath ?? "", rule: rule, canticle: canticle)
+    }
+
+    func antiphonsDoubled(hour: CanonicalHour, rank: OfficeRank?, path: String, rule: String = "", canticle: Bool = false) -> Bool {
+        guard context.editio == .e1954 else { return true }
+        guard hour != .completorium, let rank else { return false }
+        // The votive Office of the Dead is a double whatever the day (`horascommon.pl:1829-1834`
+        // makes it one below rank 3, and the 1954 pages show it doubled on every day).
+        let double = Self.duplexDegree(rank) > 2 || path.range(of: #"/C9$"#, options: .regularExpression) != nil
+        switch hour {
+        case .laudes, .vesperae:
+            return double && (canticle || !path.contains("C12"))
+        case .matutinum:
+            return double && rule.range(of: "Matins simplex", options: .caseInsensitive) == nil && !path.contains("C12")
+        default:
+            return false
+        }
+    }
+
+    /// How many psalms the hour has numbered so far, for a psalm said later in it
+    /// (`&psalm(50)` in the Triduum's prayers, Psalm 116 after Prime's reading, the
+    /// Litanies' psalm). DO's counter (`horasscripts.pl:638`) skips the Gospel canticles
+    /// (231-233), which carry no number, so under 1954 only numbered titles count. The 1962
+    /// and Dominican offices keep the count by title they were audited with.
+    func psalmsCounted(_ sections: [Section]) -> Int {
+        sections.flatMap(\.units).filter { unit in
+            guard case .psalmTitle(let title, _) = unit, title.hasPrefix("Psalmus") || title.hasPrefix("Canticum") else { return false }
+            return context.editio != .e1954 || title.range(of: #" \[\d+\]"#, options: .regularExpression) != nil
+        }.count
+    }
+
+    /// What `antetpsalm` shows before the psalm when the antiphons aren't doubled
+    /// (`specials/psalmi.pl:676-686`): the antiphon up to its asterisk, a final comma made
+    /// a full stop, and one ending in a letter given a full stop (`horas.pl:139`).
+    static func antiphonIncipit(_ antiphon: String) -> String {
+        var text = antiphon.replacingOccurrences(of: #"\s+\*.*"#, with: "", options: .regularExpression)
+        if text.hasSuffix(",") { text = String(text.dropLast()) + "." }
+        if let last = text.last, last.isLetter || last.isNumber { text += "." }
+        return text
+    }
+
     /// The antiphon as repeated after its psalm or canticle: DO's `antetpsalm` keeps
     /// `$lastant = ($ant =~ s/\* //r)` (`specials/psalmi.pl:688`, the Magnificat going
     /// through the same routine from `horas.pl:508`'s `canticum`), so the repeat has no
@@ -811,7 +1144,7 @@ public struct HourAssembler {
             let dayName = rank.title + " " + rank.degreeLabel
             // `horascommon.pl:889-893`: Ash Wednesday's second Vespers rank 2.99 outside 1955/1960.
             let ashWednesdayVespers = macroContext.hour == .vesperae && !macroContext.isFirstVespers && winner.winningPath.contains("Quadp3-3")
-            if Self.loadedRank(rank, day: macroContext.officeDay) < 3 || dayName.contains("Vigil") || ashWednesdayVespers,
+            if Self.loadedRank(rank, day: macroContext.officeDay, editio: context.editio) < 3 || dayName.contains("Vigil") || ashWednesdayVespers,
                 winner.winningPath.range(of: "12-24|Pasc|01-0[2-5]", options: .regularExpression) == nil
             {
                 func lines(_ resolver: SectionResolver) -> [String] {
@@ -1042,6 +1375,18 @@ public struct HourAssembler {
         if resolver.sectionExists(path: office, section: "Oratio \(ind)") { return (office, "Oratio \(ind)") }
         if resolver.sectionExists(path: office, section: "Oratio") { return (office, "Oratio") }
 
+        // Under Divino Afflatu an octave day's `vide Sancti/11-01` is DO's `%commune`
+        // itself: `orationes.pl:75-80` tries its `[Oratio $ind]`, `[Oratio 4-$ind]` and
+        // `[Oratio]` before anything further down the chain (5 November 2026: All
+        // Saints' collect, not C3's "N. et N.").
+        if resolver.context.editio == .e1954,
+            let first = Self.paschalCommuneFallbackPath(communeReference, weekName: weekName, resolver: resolver)
+        {
+            for section in ["Oratio \(ind)", "Oratio \(4 - ind)", "Oratio"] where resolver.sectionExists(path: first, section: section) {
+                return (first, section)
+            }
+        }
+
         for section in ["Oratio \(ind)", "Oratio \(4 - ind)", "Oratio"] {
             if let location = Self.communeChainLocation(communeReference: communeReference, section: section, resolver: resolver, weekName: weekName) {
                 return location
@@ -1073,6 +1418,35 @@ public struct HourAssembler {
 
     // MARK: - Commemorations
 
+    /// `orationes.pl:265-280`, "add commemorated from winner", for the Little Office: before
+    /// 1955 its Lauds and Vespers end with the winner's own `[Commemoratio]`, the
+    /// *Commemoratio de Sanctis* (`Commune/C12`; in Advent `C12A`'s *Ecce Dóminus véniet*),
+    /// which `(sed rubrica 1955 aut rubrica 196 omittitur)` drops from 1955 on.
+    /// From Septuagesima its alleluias go (`suppress_alleluia`: *Ecce Dóminus véniet* on the
+    /// eve of the Annunciation, 24 March 2026).
+    func littleOfficeCommemoration(winnerPath: String, resolver: SectionResolver, englishResolver: SectionResolver?, macroContext: MacroContext) -> [Unit] {
+        guard context.editio == .e1954, resolver.sectionExists(path: winnerPath, section: "Commemoratio") else { return [] }
+        let season = macroContext.seasonWeekName.isEmpty ? macroContext.weekName : macroContext.seasonWeekName
+        let suppressed = Self.isAlleluiaSuppressed(
+            weekName: season, isFirstVespers: macroContext.isFirstVespers && macroContext.hour == .vesperae && macroContext.dayOfWeek == 6
+        )
+        func lines(_ resolver: SectionResolver) -> [String] {
+            resolver.resolve(path: winnerPath, section: "Commemoratio").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                .map { suppressed ? $0.replacingOccurrences(of: #"[,.]?\s*allel[uú][ij]a"#, with: "", options: [.regularExpression, .caseInsensitive]) : $0 }
+        }
+        let latin = lines(resolver)
+        guard let heading = latin.first(where: { $0.hasPrefix("!") }) else { return [] }
+        let english = englishResolver.flatMap { $0.sectionExists(path: winnerPath, section: "Commemoratio") ? lines($0) : nil }
+        let englishHeading = english?.first { $0.hasPrefix("!") }
+        func rest(_ lines: [String]) -> [String] { lines.filter { !$0.hasPrefix("!") } }
+        let englishRest = english.map(rest).flatMap { $0.count == rest(latin).count ? $0 : nil }
+        return [.rubric(String(heading.dropFirst()).trimmingCharacters(in: .whitespaces),
+                        english: englishHeading.map { String($0.dropFirst()).trimmingCharacters(in: .whitespaces) })]
+            + Self.unitsFromLines(rest(latin), english: englishRest)
+    }
+
+
     /// The `Ant.`/versicle-response/`Oratio` block(s) appended after the winning
     /// office's own collect for whichever office(s) `Commemorations.resolve` says are
     /// commemorated tonight — `orationes.pl`'s own `getcommemoratio()` (specials/
@@ -1094,16 +1468,22 @@ public struct HourAssembler {
         // 2038, St John the Baptist "de sequenti" but not said).
         if context.rite == .dominicanus, winningRank.numericPrecedence >= 7 { return [] }
         let source = Commemorations(corpus: corpus, context: context, calendar: calendar)
-        let own = macroContext.hour == .laudes ? winnersOwnCommemoration(winnerPath: winnerPath, winningRank: winningRank, macroContext: macroContext, resolver: resolver) : nil
+        let divinoAfflatuLauds = context.editio == .e1954 && macroContext.hour == .laudes
+        let own = macroContext.hour == .laudes && !divinoAfflatuLauds ? winnersOwnCommemoration(winnerPath: winnerPath, winningRank: winningRank, macroContext: macroContext, resolver: resolver) : nil
+        let laudsWinner = divinoAfflatuLauds ? Occurrence(corpus: corpus, context: context, calendar: calendar).resolve(day: day, month: month, year: year) : nil
         let commemorations = (macroContext.hour == .laudes
-            ? source.laudsCommemorations(day: day, month: month, year: year)
+            ? (laudsWinner.map { source.divinoAfflatuLauds(day: day, month: month, year: year, winner: $0) }
+                ?? source.laudsCommemorations(day: day, month: month, year: year))
             : source.resolve(day: day, month: month, year: year))
             // A winner's "No commemoratio" never drops tomorrow's office in concurrence under
             // the Dominican rite (`orationes.pl:390-393` reads it only for the commemorated
             // office's own commemorations): Christmas 2027, before the Sunday in its octave,
             // says "Vespera de præcedenti; commemoratio de sequenti Dominica".
             .filter {
-                (context.rite == .dominicanus && $0.ind == 1)
+                (context.rite == .dominicanus && $0.ind == 1) || $0.winnersSection != nil
+                    // `getcommemoratio` (`orationes.pl:655-660`): never tomorrow's office at
+                    // second Vespers; before 1955, St Stephen at Christmas (25 December 2026).
+                    || (context.editio == .e1954 && macroContext.hour == .vesperae && !macroContext.isFirstVespers && $0.ind == 1)
                     || !Self.isCommemorationSuppressedByRule(winningRule: macroContext.winningRule, commemorationPath: $0.path)
             }
             // `horascommon.pl:991`: after 1 January, nothing of tomorrow (`$winner =~ /01-01/`
@@ -1119,17 +1499,24 @@ public struct HourAssembler {
         // The Order's own commemoration written out in the winner's `[Commemoratio 2]`
         // rather than referred to (Friday in Passion Week: *Memoria Compassionis B.M.V.*,
         // `Tempora/Quad5-5Feria`), at Lauds, after the others (`orationes.pl:331`).
+        // Before 1955 the winner's own commemoration at Vespers comes with the others, in
+        // DO's order (`Commemorations.winnersOwnCommemoration`).
+        let ownSection: String? = {
+            if macroContext.hour == .laudes, context.rite == .dominicanus { return "Commemoratio 2" }
+            return nil
+        }()
         let inlineOwn: [Unit] = {
-            guard own == nil, macroContext.hour == .laudes, context.rite == .dominicanus, let winnerPath,
-                winningRank.numericPrecedence < 6, resolver.sectionExists(path: winnerPath, section: "Commemoratio 2"),
-                let body = resolver.unresolvedBody(path: winnerPath, section: "Commemoratio 2"),
+            guard own == nil, let ownSection, let winnerPath,
+                winningRank.numericPrecedence < 6,
+                resolver.sectionExists(path: winnerPath, section: ownSection),
+                let body = resolver.unresolvedBody(path: winnerPath, section: ownSection),
                 body.contains(where: { $0.hasPrefix("Ant.") }), !body.contains(where: { $0.hasPrefix("@") })
             else { return [] }
             func lines(_ resolver: SectionResolver) -> [String] {
-                resolver.resolve(path: winnerPath, section: "Commemoratio 2").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                resolver.resolve(path: winnerPath, section: ownSection).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             }
             let latin = lines(resolver)
-            let english = englishResolver.flatMap { $0.sectionExists(path: winnerPath, section: "Commemoratio 2") ? lines($0) : nil }
+            let english = englishResolver.flatMap { $0.sectionExists(path: winnerPath, section: ownSection) ? lines($0) : nil }
             guard let heading = latin.first(where: { $0.hasPrefix("!") }) else { return [] }
             let englishHeading = english?.first { $0.hasPrefix("!") }
             func rest(_ lines: [String]) -> [String] { lines.filter { !$0.hasPrefix("!") } }
@@ -1147,19 +1534,37 @@ public struct HourAssembler {
         // `$version =~ /1960/`: not the Order's "Ordo Praedicatorum - 1962", whose II. classis
         // Sunday keeps both its commemorations (22 August 2027: the Immaculate Heart and
         // Ss. Timothy, Hippolytus and Symphorian).
-        let mustReduceToOne = context.rite != .dominicanus
+        let mustReduceToOne = context.rite != .dominicanus && context.editio == .e1962
             && (winningRank.numericPrecedence >= 5 || (winnerIsFeriaLike && winningRank.numericPrecedence >= 4))
         var toRender = mustReduceToOne ? Self.highestPriorityCommemoration(commemorations).map { [$0] } ?? [] : commemorations
         // The winner's own commemoration sorts last (`orationes.pl:331`, key `$ccind +
         // 9900`, below every calendar commemoration's).
         if let own, !mustReduceToOne || toRender.isEmpty { toRender.append(own) }
 
+        // DO's `$commune` is the winner's Commune when a commemorated office's file is read:
+        // Our Lady's Saturday commemorated at St Martha's Vespers (a virgin, C6) takes C10's
+        // `[Versum 1] (sed commune C6)`, *Benedícta tu in muliéribus* (29 July 2033).
+        var commemorationResolver = resolver, commemorationEnglishResolver = englishResolver
+        if context.editio == .e1954 {
+            commemorationResolver.context.commune = winningRank.communeReference
+            commemorationEnglishResolver?.context.commune = winningRank.communeReference
+        }
         var blocks = toRender.map {
-            commemorationUnits(
-                for: $0, ind: $0.ind, weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek,
+            $0.winnersSection != nil ? winnersSectionUnits(
+                $0, weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek,
                 day: day, month: month, year: year, resolver: resolver, englishResolver: englishResolver,
                 officeTitle: winningRank.title
-            ) ?? []
+            ) : commemorationUnits(
+                for: $0, ind: $0.ind, weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek,
+                day: day, month: month, year: year, resolver: commemorationResolver, englishResolver: commemorationEnglishResolver,
+                officeTitle: winningRank.title
+            ) ?? (divinoAfflatuLauds ? vigiliaCommemorationUnits(
+                for: $0, weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek,
+                temporalTitle: temporalTitle(day: day, month: month, year: year, resolver: resolver),
+                // `C1v`'s `[Oratio] (sed commune C4)`: St Matthias' vigil under St Peter's
+                // Chair or St Peter Damian takes its second collect (22 February 2025).
+                resolver: commemorationResolver, englishResolver: commemorationEnglishResolver
+            ) : nil) ?? []
         }
         // Its heading is the section's own "!Commemoratio …" line, in each language.
         func ownHeadingAndCollect(_ block: inout [Unit], own: Commemoration, sourcePath winnerPath: String) {
@@ -1219,9 +1624,35 @@ public struct HourAssembler {
         // `orationes.pl:601-645`, `delconclusio`: every commemoration's conclusion comes
         // off and only the last one's is said, once, at the end; so all but the last end
         // at their collect. 4 December 2025 at Lauds: the Advent feria's "Qui vivis" goes.
+        if context.editio == .e1954 { blocks = blocks.map(Self.droppingInnerConclusion) }
         return blocks.enumerated().flatMap { index, block in
             index == blocks.count - 1 ? block : Self.droppingCollectConclusion(block)
         }
+    }
+
+    /// `delconclusio` before 1955 (`orationes.pl:628-637`): a commemoration whose text
+    /// holds both a `$Per` and a `$Qui` conclusion keeps the last one and loses the first
+    /// of the other kind. Cathedra S. Petri's `[Oratio]` ends Peter's collect with `$Qui
+    /// vivis`, then St Paul's, ending `$Per Dominum` (`Sancti/02-22`): Peter's goes (17
+    /// January 2026, commemorated at Sunday's first Vespers).
+    static func droppingInnerConclusion(_ units: [Unit]) -> [Unit] {
+        func conclusionKind(_ unit: Unit) -> Character? {
+            guard case .prose(let text, _) = unit else { return nil }
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            if trimmed.range(of: #"^Per (Dóminum|eúndem|eumdem|eúmdem)"#, options: .regularExpression) != nil { return "P" }
+            if trimmed.range(of: #"^Qui (vivis|tecum)"#, options: .regularExpression) != nil { return "Q" }
+            return nil
+        }
+        let kinds = units.indices.compactMap { index in conclusionKind(units[index]).map { (index, $0) } }
+        guard kinds.contains(where: { $0.1 == "P" }), kinds.contains(where: { $0.1 == "Q" }), let last = kinds.last,
+            let first = kinds.first(where: { $0.1 != last.1 }), first.0 < last.0
+        else { return units }
+        var result = units
+        if first.0 + 1 < result.count, case .prose(let text, _) = result[first.0 + 1], text.trimmingCharacters(in: .whitespaces) == "Amen." {
+            result.remove(at: first.0 + 1)
+        }
+        result.remove(at: first.0)
+        return result
     }
 
     /// `specials.pl:342-351`: the Greater Litanies follow Lauds on 25 April (on the 26th
@@ -1235,7 +1666,9 @@ public struct HourAssembler {
     func isLitaniaeMajores(
         day: Int, month: Int, year: Int, macroContext: MacroContext, winnerPath: String, officium: Officium = .diei, dayWinnerPath: String? = nil
     ) -> Bool {
-        guard month == 4 else { return false }
+        // `specials.pl:357`: `($month == 4 || $version !~ /1960/)`: before 1955 the Rogation
+        // days' litany in May too (11-13 May 2026).
+        guard month == 4 || context.editio == .e1954 else { return false }
         if officium != .diei {
             let resolver = SectionResolver(corpus: corpus, context: context)
             func litany(_ path: String) -> Bool {
@@ -1244,19 +1677,53 @@ public struct HourAssembler {
             }
             let dayWinner = dayWinnerPath ?? winnerPath
             let temporal = Occurrence.temporalPath(day: day, month: month, year: year, calendar: calendar, corpus: corpus, context: context)
-            return (officium == .defunctorum && litany(dayWinner)) || (temporal != dayWinner && litany(temporal))
+            if officium == .defunctorum && litany(dayWinner) { return true }
+            // Before 1955 the Little Office's `$commemoratio` is `$scriptura`
+            // (`horascommon.pl:1786`), which Lauds sets only under a saint when the page head
+            // has no other line and the saint has no lessons of its own and isn't *ex*
+            // a Commune (`:621-656`): Rogation Tuesday under Ss. Nereus and companions
+            // (12 May 2026) has the Litanies; Monday under Ss. Philip and James (own lessons)
+            // and Wednesday, with the Vigil of the Ascension commemorated, don't.
+            if context.editio == .e1954, officium == .parvumBMV {
+                guard dayWinner.hasPrefix("Sancti"), temporal != dayWinner, litany(temporal) else { return false }
+                let commemorated = Commemorations(corpus: corpus, context: context, calendar: calendar)
+                    .laudsCommemorations(day: day, month: month, year: year)
+                guard commemorated.isEmpty else { return false }
+                let saintRule = resolver.sectionExists(path: dayWinner, section: "Rule") ? resolver.resolve(path: dayWinner, section: "Rule") : ""
+                let ownLessons = resolver.sectionExists(path: dayWinner, section: "Lectio1")
+                    && saintRule.range(of: "Lectio1 Quad", options: .caseInsensitive) == nil
+                guard !ownLessons, resolver.sectionExists(path: temporal, section: "Lectio1"),
+                    resolver.resolve(path: temporal, section: "Lectio1").range(of: "evangelii", options: .caseInsensitive) == nil
+                else { return false }
+                let exCommune = resolver.resolveRank(path: dayWinner).range(of: ";;ex ") != nil
+                return !exCommune || saintRule.range(of: "Lectio1 temp", options: .caseInsensitive) != nil
+            }
+            return temporal != dayWinner && litany(temporal)
         }
         let week = macroContext.weekName
         let dow = macroContext.dayOfWeek
-        if day == 25, !week.hasPrefix("Pasc0") || dow > 1 { return true }
-        if day == 27, week.hasPrefix("Pasc0"), dow == 2 { return true }
-        if day == 26, week.hasPrefix("Pasc0"), dow == 2 { return true }
+        if month == 4 {
+            if day == 25, !week.hasPrefix("Pasc0") || dow > 1 { return true }
+            if day == 27, week.hasPrefix("Pasc0"), dow == 2 { return true }
+            if context.editio == .e1954 {
+                if day == 25, week.hasPrefix("Pasc0"), dow == 1 { return true }
+            } else if day == 26, week.hasPrefix("Pasc0"), dow == 2 { return true }
+        }
         let rule = macroContext.winningRule
         if rule.range(of: "Laudes Litania", options: .caseInsensitive) != nil { return !(winnerPath.hasPrefix("Sancti") && day != 25) }
         // `$commemoratio{Rule}`/`$scriptura{Rule}`: the day's temporal office under a
         // saint (Rogation Monday, 30 April 2035, under St Catherine of Siena).
         let resolver = SectionResolver(corpus: corpus, context: context)
         let temporal = Occurrence.temporalPath(day: day, month: month, year: year, calendar: calendar, corpus: corpus, context: context)
+        // `horascommon.pl:621-623`: at Lauds `$scriptura` is set only when the page head has
+        // no other line, so before 1955 a saint's own commemoration keeps the temporal
+        // office's rule out, unless it is the temporal office that is commemorated (St Bede
+        // with St John I on Rogation Tuesday, 27 May 2025: no Litanies).
+        if context.editio == .e1954, temporal != winnerPath {
+            let commemorated = Commemorations(corpus: corpus, context: context, calendar: calendar)
+                .laudsCommemorations(day: day, month: month, year: year).map(\.path)
+            if !commemorated.isEmpty, !commemorated.contains(temporal) { return false }
+        }
         return temporal != winnerPath && resolver.sectionExists(path: temporal, section: "Rule")
             && resolver.resolve(path: temporal, section: "Rule").range(of: "Laudes Litania", options: .caseInsensitive) != nil
     }
@@ -1271,6 +1738,8 @@ public struct HourAssembler {
             return result
         }
         func litany(_ resolver: SectionResolver, english: Bool) -> [String] {
+            var resolver = resolver
+            resolver.macroContext?.litaniaFlag = true
             let text = resolver.resolve(path: "Psalterium/Special/Preces", section: "Litania")
             // DO's `@lit[0, -1, 1, -2, 2]` is the section's three blank-line blocks, i.e.
             // all of it (a resolved `$` prayer can add blank lines of its own).
@@ -1366,6 +1835,79 @@ public struct HourAssembler {
             return nil
         }
         return Commemoration(path: path, rank: rank, ind: 2)
+    }
+
+    /// A winner's own commemoration before 1955, from its `[Commemoratio…]` section as
+    /// `getrefs` reads it (`orationes.pl:947-1137`): an `@file:Octava` or
+    /// `@file:Commemoratio` is that section as written (`Tempora/Nat1-0`'s
+    /// `@Sancti/12-25:Octava`); an `@file:Oratio` is the referenced office's antiphon,
+    /// versicle and collect, each with the reference's substitutions
+    /// (`Tempora/Epi1-0`'s Sunday, with *Omnes de Saba* for its versicle); written-out
+    /// lines are said as they stand. The heading is the section's own `!` line, if any.
+    func winnersSectionUnits(
+        _ commemoration: Commemoration, weekName: String, dayOfWeek: Int, day: Int, month: Int, year: Int,
+        resolver: SectionResolver, englishResolver: SectionResolver?, officeTitle: String
+    ) -> [Unit] {
+        guard let section = commemoration.winnersSection else { return [] }
+        let ind = commemoration.ind
+        struct Read { var heading: String?; var reference: (file: String, item: String, subs: String?)?; var lines: [String] }
+        func read(_ resolver: SectionResolver) -> Read? {
+            guard let body = resolver.unresolvedBody(path: commemoration.path, section: section) else { return nil }
+            let lines = ConditionalLineProcessor.resolve(lines: body, context: resolver.context)
+            let heading = lines.first { $0.hasPrefix("!") }.map { String($0.dropFirst()).trimmingCharacters(in: .whitespaces) }
+            if let line = lines.first(where: { $0.hasPrefix("@") }),
+                let match = line.firstMatch(of: /^@([A-Za-z0-9\/\-]+):([A-Za-z0-9 ]*)(?::(.*))?$/)
+            {
+                return Read(heading: heading, reference: (String(match.1), String(match.2).trimmingCharacters(in: .whitespaces), match.3.map(String.init)), lines: [])
+            }
+            // Written out: the section as resolved, its macros expanded (`$Oremus`).
+            let resolved = resolver.resolve(path: commemoration.path, section: section)
+                .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            return Read(heading: heading, reference: nil, lines: resolved)
+        }
+        guard let latin = read(resolver) else { return [] }
+        let english = englishResolver.flatMap(read)
+        if let reference = latin.reference {
+            if reference.item.range(of: "commemoratio|octava", options: [.regularExpression, .caseInsensitive]) != nil {
+                func lines(_ resolver: SectionResolver, _ subs: String?) -> [String]? {
+                    for name in [reference.item, "\(reference.item) \(ind)", "\(reference.item) \(ind == 2 ? 1 : 2)"]
+                    where resolver.sectionExists(path: reference.file, section: name) {
+                        var text = resolver.resolve(path: reference.file, section: name)
+                        if let subs { text = resolver.applySubstitutions(subs, to: text) }
+                        return text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                    }
+                    return nil
+                }
+                guard let latinLines = lines(resolver, reference.subs) else { return [] }
+                let englishLines = englishResolver.flatMap { lines($0, english?.reference?.subs) }
+                func heading(_ lines: [String]?) -> String? {
+                    lines?.first { $0.hasPrefix("!") }.map { String($0.dropFirst()).trimmingCharacters(in: .whitespaces) }
+                }
+                func rest(_ lines: [String]) -> [String] {
+                    lines.filter { !$0.hasPrefix("!") }
+                }
+                let title = latin.heading ?? heading(latinLines) ?? ""
+                return [.rubric(title, english: english?.heading ?? heading(englishLines))]
+                    + Self.unitsFromLines(rest(latinLines), english: englishLines.map(rest))
+            }
+            guard let rank = OfficeRank(rankFieldValue: resolver.resolveRank(path: reference.file)) else { return [] }
+            var referenced = Commemoration(path: reference.file, rank: rank, ind: ind)
+            referenced.substitutions = reference.subs
+            referenced.englishSubstitutions = english?.reference?.subs
+            var units = commemorationUnits(
+                for: referenced, ind: ind, weekName: weekName, dayOfWeek: dayOfWeek, day: day, month: month, year: year,
+                resolver: resolver, englishResolver: englishResolver, officeTitle: officeTitle
+            ) ?? []
+            if let first = units.firstIndex(where: { if case .rubric = $0 { true } else { false } }),
+                case .rubric(let latinTitle, let englishTitle) = units[first]
+            {
+                units[first] = .rubric(latin.heading ?? latinTitle, english: english?.heading ?? englishTitle)
+            }
+            return units
+        }
+        guard let title = latin.heading else { return [] }
+        func rest(_ lines: [String]) -> [String] { lines.filter { !$0.hasPrefix("!") } }
+        return [.rubric(title, english: english?.heading)] + Self.unitsFromLines(rest(latin.lines), english: english.map { rest($0.lines) })
     }
 
     /// A commemoration's units without the trailing conclusion ("Per Dóminum…",
@@ -1479,6 +2021,27 @@ public struct HourAssembler {
         for commemoration: Commemoration, ind: Int, weekName: String, dayOfWeek: Int, day: Int, month: Int, year: Int,
         resolver: SectionResolver, englishResolver: SectionResolver? = nil, officeTitle: String = ""
     ) -> [Unit]? {
+        // DO reads tomorrow's office while `$dayofweek` is tomorrow's (`horascommon.pl:57`,
+        // `occurrence(…, 1)` before today's, `:864`) and caches it, so a `feria` condition in
+        // tomorrow's file is tomorrow's weekday: St Anthony's `[Ant 3] (rubrica 1954 nisi
+        // feria 7)` is absent on Friday evening, and his commemoration at the Sacred
+        // Heart's second Vespers has the Doctors' *O Doctor óptime* (12 June 2026).
+        // The psalter's antiphons and versicles (`getfrompsalterium`) keep today's.
+        let todaysResolver = resolver, todaysEnglishResolver = englishResolver
+        var resolver = resolver, englishResolver = englishResolver
+        // Only the files `occurrence` reads for tomorrow: its temporal office and its first
+        // saint (`$sname`). A further saint of tomorrow's (`@commemoentries`) is read later,
+        // on today's weekday: St Liborius' collect on Friday evening is *Da, quǽsumus*, not
+        // the Saturday *Exáudi* (`Sancti/07-23cc`, 22 July 2044).
+        let next = Computus.addDays(1, day: day, month: month, year: year)
+        let tomorrowsOwn = commemoration.path.hasPrefix("Tempora")
+            || calendar.candidates(day: next.day, month: next.month, year: next.year).first
+                .map { commemoration.path == resolver.context.rite.adjusted("Sancti/\($0)", latin: corpus) } ?? false
+        if resolver.context.editio == .e1954, ind == 1, tomorrowsOwn {
+            let feria = Computus.dayOfWeek(day: next.day, month: next.month, year: next.year) + 1
+            resolver.context.feria = feria
+            englishResolver?.context.feria = feria
+        }
         let communeReference = commemoration.rank.communeReference
 
         // `orationes.pl:690-704`: in Paschaltide a commemoration's Commune of Apostles or
@@ -1529,9 +2092,24 @@ public struct HourAssembler {
                 office: commemoration.path, section: "Ant \(index)", day: day, month: month, year: year, tomorrow: ind == 1, resolver: resolver
             ) ?? location("Ant \(index)")
         }
-        guard let antiphonLocation = oAntiphon ?? mergedAnt(ind) ?? mergedAnt(4 - ind) else { return nil }
+        // Before 1955, the office's own antiphon for either Vespers before the Commune's
+        // (`orationes.pl:757-769`).
+        func ownAnt(_ index: Int) -> (path: String, section: String)? {
+            monthdayLocation(
+                office: commemoration.path, section: "Ant \(index)", day: day, month: month, year: year, tomorrow: ind == 1, resolver: resolver
+            ) ?? (resolver.sectionExists(path: commemoration.path, section: "Ant \(index)") ? (commemoration.path, "Ant \(index)") : nil)
+        }
+        // `orationes.pl:758-768` (GitHub #4579): a Sunday after the Epiphany with no antiphon
+        // of its own for this Vespers takes the ferial one, on today's weekday: *Suscépit
+        // Deus Israël* at the Purification's first Vespers on Saturday 1 February 2025.
+        let epiphanySunday: (path: String, section: String)? = resolver.context.editio == .e1954 && ownAnt(ind) == nil
+            && commemoration.path.range(of: #"Epi[2-6]-0$"#, options: .regularExpression) != nil
+            ? ("Psalterium/Special/Major Special", "Feria Ant 3") : nil
+        let divinoAfflatuAnt = resolver.context.editio == .e1954 ? epiphanySunday ?? ownAnt(ind) ?? ownAnt(4 - ind) : nil
+        guard let antiphonLocation = oAntiphon ?? divinoAfflatuAnt ?? mergedAnt(ind) ?? mergedAnt(4 - ind) else { return nil }
         func antiphon(_ resolver: SectionResolver) -> String? {
-            resolver.resolve(path: antiphonLocation.path, section: antiphonLocation.section)
+            let resolver = epiphanySunday != nil ? (resolver.isEnglish ? todaysEnglishResolver ?? resolver : todaysResolver) : resolver
+            return resolver.resolve(path: antiphonLocation.path, section: antiphonLocation.section)
                 .split(separator: "\n", omittingEmptySubsequences: false).first
                 .map { String($0).components(separatedBy: ";;").first ?? String($0) }
         }
@@ -1562,14 +2140,22 @@ public struct HourAssembler {
         // "...obumbrábit tibi. (Allelúia.)" instead, never having run this text through
         // the same processing every other displayed antiphon already gets.
         antiphonText = Self.applyingSeasonalAlleluia(to: antiphonText, weekName: weekName, isFirstVespers: ind == 1)
+        // `replaceNdot` (`orationes.pl:768-769`): the saint's name for "N.", the Doctor's
+        // antiphon in the vocative (*O Doctor óptime … beáte Bernárde*, commemorated at the
+        // first Vespers of St Bernard before 1955, 19 August 2026).
+        antiphonText = substituteName(in: antiphonText, office: commemoration.path, resolver: resolver, isAntiphon: true)
+        if let subs = commemoration.substitutions { antiphonText = resolver.applySubstitutions(subs, to: antiphonText) }
         // The English column, built the same way from the same locations: DO renders each
         // column's commemorations from its own language (`getcommemoratio($wday, $ind,
         // $lang)`, `orationes.pl:470-476`), with the English layered over the Latin.
-        let englishAntiphon = englishResolver.flatMap(antiphon).map {
-            Self.applyingSeasonalAlleluia(
-                to: Self.removingFirstAsterisk($0),
-                weekName: weekName, isFirstVespers: ind == 1, english: true
-            )
+        let englishAntiphon = englishResolver.flatMap { eng in
+            antiphon(eng).map {
+                let named = substituteName(
+                    in: Self.applyingSeasonalAlleluia(to: Self.removingFirstAsterisk($0), weekName: weekName, isFirstVespers: ind == 1, english: true),
+                    office: commemoration.path, resolver: eng, isAntiphon: true
+                )
+                return commemoration.englishSubstitutions.map { eng.applySubstitutions($0, to: named) } ?? named
+            }
         }
 
         // A plain ferial temporal office often has no `[Versum N]` of its own at all,
@@ -1580,14 +2166,36 @@ public struct HourAssembler {
         // fixture's versicle ("Ángelis suis Deus mandávit de te.") is exactly
         // `Major Special.txt`'s own `[Quad Versum 3]` -- `Quad1` being this week's own
         // `TemporalCycle.weekName`, with the trailing week number stripped.
-        guard let versumLocation = location("Versum \(ind)") ?? location("Versum \(4 - ind)")
-            ?? Self.psalteriumVersumLocation(weekName: weekName, dayOfWeek: dayOfWeek, day: day, ind: ind, officeTitle: officeTitle, resolver: resolver)
+        // Before 1955, DO's order as it stands (`orationes.pl:796-803`): the office's own
+        // versicle for either Vespers before the Commune's (the Stigmata of St Francis,
+        // 17 September 2026: *Signásti, Dómine*).
+        func own(_ section: String) -> (path: String, section: String)? {
+            resolver.sectionExists(path: commemoration.path, section: section) ? (commemoration.path, section) : nil
+        }
+        let divinoAfflatuVersum = resolver.context.editio == .e1954 ? own("Versum \(ind)") ?? own("Versum \(4 - ind)") : nil
+        // `orationes.pl:704` (GitHub #5293): with the Saturday Office of Our Lady
+        // concurrent, a virgin's Commune (C6) gives its `[Versum 1]` for `[Versum 3]` (St
+        // Juliana at the second Vespers of the Sacred Heart's octave day, 19 June 2026).
+        let marianVersum: (path: String, section: String)? = {
+            guard resolver.context.editio == .e1954, ind == 3, divinoAfflatuVersum == nil,
+                let found = location("Versum 3"), found.path.range(of: "Commune/C6", options: .literal) != nil,
+                Commemorations(corpus: corpus, context: context, calendar: calendar)
+                    .divinoAfflatuVespers(day: day, month: month, year: year)?.concurrent?.path.contains("C10") == true
+            else { return nil }
+            return location("Versum 1")
+        }()
+        guard let versumLocation = divinoAfflatuVersum ?? marianVersum ?? location("Versum \(ind)") ?? location("Versum \(4 - ind)")
+            ?? Self.psalteriumVersumLocation(weekName: weekName, dayOfWeek: dayOfWeek, day: day, ind: ind, officeTitle: officeTitle, resolver: todaysResolver)
         else { return nil }
-        let versumLines = resolver.resolve(path: versumLocation.path, section: versumLocation.section)
+        func substituted(_ text: String, _ subs: String?, _ resolver: SectionResolver) -> String {
+            subs.map { resolver.applySubstitutions($0, to: text) } ?? text
+        }
+        let psalter = versumLocation.path.hasPrefix("Psalterium")
+        let versumLines = substituted((psalter ? todaysResolver : resolver).resolve(path: versumLocation.path, section: versumLocation.section), commemoration.substitutions, resolver)
             .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             .map { Self.applyingSeasonalAlleluia(to: $0, weekName: weekName, isFirstVespers: ind == 1) }
         let englishVersumLines = englishResolver.map { eng in
-            eng.resolve(path: versumLocation.path, section: versumLocation.section)
+            substituted(((psalter ? todaysEnglishResolver : nil) ?? eng).resolve(path: versumLocation.path, section: versumLocation.section), commemoration.englishSubstitutions, eng)
                 .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
                 .map { Self.applyingSeasonalAlleluia(to: $0, weekName: weekName, isFirstVespers: ind == 1, english: true) }
         }
@@ -1611,16 +2219,39 @@ public struct HourAssembler {
             }
             return location("Oratio")
         }()
+        // Before 1955, DO's order as it stands: the office's own collects, then the Commune's
+        // (Ss. Vincent and Anastasius commemorated at St Raymund's first Vespers, 22 January
+        // 2026: *Adésto, Dómine*, not the Commune's *N. et N.*).
+        let divinoAfflatuOratio: (path: String, section: String)? = {
+            guard resolver.context.editio == .e1954 else { return nil }
+            for section in ["Oratio", "Oratio \(ind)", "Oratio \(4 - ind)"] where resolver.sectionExists(path: commemoration.path, section: section) {
+                return (commemoration.path, section)
+            }
+            return location("Oratio")
+        }()
         guard let oratioLocation = Self.commemoratedOratioDominicaLocation(office: commemoration.path, resolver: resolver)
-            ?? (resolver.context.rite == .dominicanus ? dominicanOratio : location("Oratio \(ind)") ?? location("Oratio"))
+            ?? (resolver.context.rite == .dominicanus ? dominicanOratio
+                : resolver.context.editio == .e1954 ? divinoAfflatuOratio : location("Oratio \(ind)") ?? location("Oratio"))
         else { return nil }
         let collect = resolver.resolve(path: oratioLocation.path, section: oratioLocation.section)
-        let named = substituteName(in: collect, office: commemoration.path, resolver: resolver)
+        // DO substitutes in the collect before `$Per Dominum` and `R. Amen.` are written
+        // out, so those lines never meet a substitution meant for the versicle.
+        func substitutedCollect(_ text: String, _ subs: String?, _ resolver: SectionResolver) -> String {
+            guard let subs else { return text }
+            return text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+                line.hasPrefix("R. ") || line.hasPrefix("V. ") || line.hasPrefix("Per ") || line.hasPrefix("Qui ")
+                    ? String(line) : resolver.applySubstitutions(subs, to: String(line))
+            }.joined(separator: "\n")
+        }
+        let named = substitutedCollect(substituteName(in: collect, office: commemoration.path, resolver: resolver), commemoration.substitutions, resolver)
         let englishNamed = englishResolver.map { eng in
-            substituteName(in: eng.resolve(path: oratioLocation.path, section: oratioLocation.section), office: commemoration.path, resolver: eng)
+            substitutedCollect(
+                substituteName(in: eng.resolve(path: oratioLocation.path, section: oratioLocation.section), office: commemoration.path, resolver: eng),
+                commemoration.englishSubstitutions, eng
+            )
         }
 
-        let suffix = Self.monthdayTitleSuffix(office: commemoration.path, day: day, month: month, year: year, tomorrow: ind == 1)
+        let suffix = Self.monthdayTitleSuffix(office: commemoration.path, day: day, month: month, year: year, tomorrow: ind == 1, modernStyle: context.editio == .e1962)
         let title = commemoration.rank.title + suffix
         // DO names the office in its English column from the merged file's `[Officium]`
         // (the English one, else the Latin one), else from the English `[Rank]`'s own
@@ -1636,7 +2267,19 @@ public struct HourAssembler {
                     .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
                 if raw.count > 1 { return raw.filter { !$0.hasPrefix("$") }.joined(separator: " ") + suffix }
             }
-            let name = eng.resolveRank(path: commemoration.path).components(separatedBy: ";;").first?
+            let rawRank = eng.resolveRank(path: commemoration.path)
+            // An English `[Rank]` that is only a name (`Sancti/08-20bmv`, an octave day kept
+            // only before 1955): DO's merged rank is the Latin one, named by the merged
+            // `[Officium]`, the Latin one if the English has none.
+            if context.editio == .e1954, !rawRank.contains(";;") {
+                let officium = eng.sectionExists(path: commemoration.path, section: "Officium")
+                    ? eng.resolve(path: commemoration.path, section: "Officium").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                // With no `[Officium]` in either language the English `[Rank]` line is the
+                // name (`Sancti/12-10bmv`, 10 December 2026).
+                let englishName = rawRank.trimmingCharacters(in: .whitespacesAndNewlines)
+                return (officium.isEmpty ? (englishName.isEmpty ? commemoration.rank.title : englishName) : officium) + suffix
+            }
+            let name = rawRank.components(separatedBy: ";;").first?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return (name.isEmpty ? commemoration.rank.title : name) + suffix
         }
@@ -1648,6 +2291,81 @@ public struct HourAssembler {
         // `$Oremus` before each commemorated collect (`orationes.pl:820`).
         if let latin = oremus(resolver) { units.append(.prose(latin, english: englishResolver.flatMap(oremus))) }
         units.append(contentsOf: Self.unitsFromResolvedText(named, english: englishNamed))
+        return units
+    }
+
+    /// `vigilia_commemoratio` before 1955 (`orationes.pl:826-881`): a vigil commemorated at
+    /// Lauds that has no antiphon of its own (`getcommemoratio` gives nothing) takes the
+    /// feria's antiphon and versicle (`Major Special`'s `[Feria Ant 2]`, `[Feria Versum
+    /// 2]`) with its collect (C1v's for a vigil of the Common), headed *Commemoratio:* and
+    /// its name; an office with an `[Oratio Vigilia]` is headed by that collect's own `!`
+    /// line, else *Commemoratio: Vigilia*. Not in Advent and Lent, from the Thursday after
+    /// Ash Wednesday, nor in the September Ember week. The vigil of Ss. Peter and Paul,
+    /// anticipated on Saturday 27 June 2026.
+    func temporalTitle(day: Int, month: Int, year: Int, resolver: SectionResolver) -> String {
+        let path = Occurrence.temporalPath(day: day, month: month, year: year, calendar: calendar, corpus: corpus, context: context)
+        return resolver.resolveRank(path: path).components(separatedBy: ";;").first ?? ""
+    }
+
+    func vigiliaCommemorationUnits(
+        for commemoration: Commemoration, weekName: String, dayOfWeek: Int, temporalTitle: String,
+        resolver: SectionResolver, englishResolver: SectionResolver?
+    ) -> [Unit]? {
+        guard resolver.context.editio == .e1954 else { return nil }
+        if weekName.range(of: "Adv|Quad[0-6]", options: [.regularExpression, .caseInsensitive]) != nil
+            || (weekName.range(of: "Quadp3", options: .caseInsensitive) != nil && dayOfWeek >= 4)
+            || temporalTitle.range(of: "Quattuor Temporum Sept", options: .caseInsensitive) != nil
+        {
+            return nil
+        }
+        let path = commemoration.path
+        let rankLine = resolver.resolveRank(path: path)
+        let isVigil = rankLine.range(of: "Vigil", options: .caseInsensitive) != nil
+        func collect(_ resolver: SectionResolver) -> String? {
+            if isVigil {
+                if resolver.sectionExists(path: path, section: "Oratio") { return resolver.resolve(path: path, section: "Oratio") }
+                if rankLine.range(of: "(ex|vide) C1v", options: .regularExpression) != nil, resolver.sectionExists(path: "Commune/C1v", section: "Oratio") {
+                    return substituteName(in: resolver.resolve(path: "Commune/C1v", section: "Oratio"), office: path, resolver: resolver)
+                }
+                return nil
+            }
+            return resolver.sectionExists(path: path, section: "Oratio Vigilia") ? resolver.resolve(path: path, section: "Oratio Vigilia") : nil
+        }
+        guard var latinCollect = collect(resolver), !latinCollect.isEmpty else { return nil }
+        var englishCollect = englishResolver.flatMap(collect)
+        func name(_ resolver: SectionResolver) -> String {
+            let raw = resolver.resolveRank(path: path).components(separatedBy: ";;").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !raw.isEmpty { return raw }
+            return resolver.sectionExists(path: path, section: "Officium")
+                ? resolver.resolve(path: path, section: "Officium").trimmingCharacters(in: .whitespacesAndNewlines) : commemoration.rank.title
+        }
+        var heading = isVigil ? "Commemoratio: \(name(resolver))" : "Commemoratio: Vigilia"
+        var englishHeading = englishResolver.map { isVigil ? "Commemoration of: \(name($0))" : "Commemoration of: Vigil" }
+        // A collect that opens with its own `!` line is headed by it.
+        func splitHeading(_ text: inout String) -> String? {
+            guard text.hasPrefix("!"), let newline = text.firstIndex(of: "\n") else { return nil }
+            let line = String(text[text.index(after: text.startIndex)..<newline]).trimmingCharacters(in: .whitespaces)
+            text = String(text[text.index(after: newline)...])
+            return line
+        }
+        if let own = splitHeading(&latinCollect) { heading = own }
+        if var english = englishCollect, let own = splitHeading(&english) { englishHeading = own; englishCollect = english }
+        let special = "Psalterium/Special/Major Special"
+        func antiphon(_ resolver: SectionResolver) -> String {
+            resolver.resolve(path: special, section: "Feria Ant 2").trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: #"\s*\*\s*"#, with: " ", options: .regularExpression)
+        }
+        func versicle(_ resolver: SectionResolver) -> [String] {
+            resolver.resolve(path: special, section: "Feria Versum 2").split(separator: "\n").map(String.init)
+                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty && $0.trimmingCharacters(in: .whitespaces) != "_" }
+        }
+        var units: [Unit] = [
+            .rubric(heading, english: englishHeading),
+            .antiphon(antiphon(resolver), english: englishResolver.map(antiphon)),
+        ]
+        units += Self.unitsFromLines(versicle(resolver), english: englishResolver.map(versicle))
+        if let latin = oremus(resolver) { units.append(.prose(latin, english: englishResolver.flatMap(oremus))) }
+        units += Self.unitsFromResolvedText(latinCollect, english: englishCollect)
         return units
     }
 
@@ -1712,7 +2430,11 @@ public struct HourAssembler {
         } else {
             name = dayOfWeek == 0 ? "Dominica" : "Feria"
         }
-        if weekName.hasPrefix("Nat") {
+        // `horascommon.pl:2323-2331`: Christmas and Epiphany's own names only for a version
+        // matching `/monastic|196/`, so not before 1955: the Sunday commemorated at the
+        // Epiphany octave day's second Vespers has the ferial versicle (13 January 2029).
+        if resolver.context.editio == .e1954 {
+        } else if weekName.hasPrefix("Nat") {
             name = (day >= 6 && day < 13) ? "Epi" : "Nat"
         } else if weekName.range(of: "^Epi[01]", options: .regularExpression) != nil, day < 14 {
             name = "Epi"
@@ -1730,9 +2452,11 @@ public struct HourAssembler {
     /// Roman ordinal (`I.`...`V.`) and the month's genitive from `Psalterium/Comment.txt`'s
     /// `[Menses]` (August to December). Confirmed real: "Commemoratio Dominica X Post
     /// Pentecosten III. Augusti" (16 August 2025).
-    static func monthdayTitleSuffix(office: String, day: Int, month: Int, year: Int, tomorrow: Bool) -> String {
+    static func monthdayTitleSuffix(
+        office: String, day: Int, month: Int, year: Int, tomorrow: Bool, modernStyle: Bool = true
+    ) -> String {
         guard Self.participatesInMonthdayMerge(office: office),
-            let key = Computus.monthday(day: day, month: month, year: year, tomorrow: tomorrow),
+            let key = Computus.monthday(day: day, month: month, year: year, tomorrow: tomorrow, modernStyle: modernStyle),
             let match = key.firstMatch(of: /^([0-9][0-9])([0-9])-[0-9]/),
             let monthNumber = Int(match.1), let week = Int(match.2)
         else { return "" }
@@ -1837,7 +2561,9 @@ public struct HourAssembler {
     /// own collect, confirming the week-name gate (not a blanket octave-wide override).
     func oratioDominicaOffice(rule: String, weekName: String) -> String? {
         let hasLiteralFlag = rule.range(of: "Oratio Dominica", options: .caseInsensitive) != nil
-        let hasSyntheticEpiphanyOctaveFlag =
+        // `$version =~ /1955|196/`: before 1955 the octave keeps the Epiphany's collect
+        // (12 January 2026).
+        let hasSyntheticEpiphanyOctaveFlag = context.editio != .e1954 &&
             weekName.hasPrefix("Epi1") && rule.range(of: "Infra octavam Epiphaniæ Domini", options: .caseInsensitive) != nil
         guard hasLiteralFlag || hasSyntheticEpiphanyOctaveFlag else { return nil }
         if weekName.range(of: "Epi1|Nat", options: [.regularExpression, .caseInsensitive]) != nil {
@@ -1991,7 +2717,8 @@ public struct HourAssembler {
     /// office shaped this way (own plain antiphons, no numbered form, an `"ex"` Commune
     /// that separately happens to have one) hits it.
     func assemblePsalmodia(
-        office: String, resolver: SectionResolver, macroContext: MacroContext, dayOfWeek: Int, englishResolver: SectionResolver?
+        office: String, resolver: SectionResolver, macroContext: MacroContext, dayOfWeek: Int, englishResolver: SectionResolver?,
+        aCapitulo: Bool = false, doublingPath: String? = nil
     ) -> Section {
         let communeReference = macroContext.winningRank.communeReference
         let communeReferenceIsEx = communeReference.range(of: "^ex\\s", options: [.regularExpression, .caseInsensitive]) != nil
@@ -2026,7 +2753,12 @@ public struct HourAssembler {
             guard let loc = location(section: section, allowCommune: allowCommune) else { return ([], nil) }
             let text = resolver.resolve(path: loc.path, section: loc.section)
             var pairs = Self.parseAntiphonPsalmPairs(text)
-            if pairs.isEmpty {
+            // Only some antiphons numbered (`Sancti/08-01`, *Tu es Petrus* `;;116` alone):
+            // the others take the default set's psalm at their place (`psalmi.pl:606-609`),
+            // St Peter's Chains at its first Vespers, 31 July 2026.
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
+            let partlyNumbered = context.editio == .e1954 && !pairs.isEmpty && pairs.count < lines.count && lines.count == 5
+            if pairs.isEmpty || partlyNumbered {
                 // `psalmi.pl:606-609`: an antiphon with no `;;N` tag of its own always
                 // pairs positionally with `@p` -- but `@p` is *not* always the festal
                 // "Psalmi Dominica" 109-113 set. `psalmi.pl:499-524`'s own gate
@@ -2063,7 +2795,10 @@ public struct HourAssembler {
                     // unconditionally further down (`psalmi.pl:560-586`'s own check
                     // runs regardless of whether the antiphon already carries a
                     // `;;N` tag) — this default is only the un-overridden baseline.
-                    pairs = zip(antiphons, numbers).map { ($0, $1) }
+                    pairs = zip(antiphons, numbers).map { line, number in
+                        let parts = line.components(separatedBy: ";;")
+                        return parts.count >= 2 ? (parts[0], parts[1]) : (line, number)
+                    }
                 }
             }
             return (pairs, pairs.isEmpty ? nil : loc)
@@ -2096,9 +2831,17 @@ public struct HourAssembler {
         // and its own `[Rule]` has `"Psalm5 Vespera3=113"` (a *different* value from
         // its `"Psalm5 Vespera=116"`, for first Vespers), so the real fifth psalm is
         // 113, not the antiphon's own literal tag.
-        if pairs.count == 5, let override = festalFifthPsalmNumber(office: office, resolver: resolver, isFirstVespers: macroContext.isFirstVespers) {
+        // Before 1955 as DO has it: never over the psalter's weekday psalms (`@antiphones`
+        // empty), and at first Vespers only `Psalm5 Vespera=` (St Martin's `Vespera3=131`
+        // is not said at his first Vespers, 10 November 2026).
+        let divinoAfflatu = context.editio == .e1954
+        if pairs.count == 5, !(divinoAfflatu && usedWeekdaySchedule),
+            let override = festalFifthPsalmNumber(office: office, resolver: resolver, isFirstVespers: macroContext.isFirstVespers, noFallback: divinoAfflatu)
+        {
             pairs[4].psalmNumber = override
         }
+        let englishFifthPsalm = englishResolver != nil && pairs.count == 5 && !aCapitulo && !usedWeekdaySchedule
+            ? englishColumnFifthPsalm(office: office, resolver: resolver, macroContext: macroContext, latin: pairs[4].psalmNumber) : nil
 
         // English antiphon *text* only (never the psalm numbers, which are Latin's own
         // parsed values regardless of language) -- queried at the exact same location
@@ -2125,6 +2868,10 @@ public struct HourAssembler {
                     // positionally, same as the Latin side does.
                     let englishLines = englishRawText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
                     if englishLines.count == pairs.count { englishAntiphons = englishLines }
+                } else if context.editio == .e1954 {
+                    // Numbered in part (`Sancti/08-01`): each line's antiphon, at its place.
+                    let englishLines = englishRawText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { !$0.isEmpty }
+                    if englishLines.count == pairs.count { englishAntiphons = englishLines.map { $0.components(separatedBy: ";;")[0] } }
                 }
             }
         }
@@ -2174,15 +2921,20 @@ public struct HourAssembler {
             }
         }
 
+        // `Septuagesima_vesp` (`horas.pl:216-221`) keeps the alleluias only on the Saturday:
+        // the Little Office's first Vespers of the Purification on Septuagesima Sunday lose
+        // theirs (1 February 2026).
+        let keepsAlleluia = macroContext.isFirstVespers
+            && (context.editio != .e1954 || macroContext.weekName != "Votiva" || dayOfWeek == 6)
         pairs = pairs.map {
             (
                 antiphon: Self.applyingSeasonalAlleluia(
-                    to: $0.antiphon, weekName: macroContext.weekName, isFirstVespers: macroContext.isFirstVespers, season: macroContext.seasonWeekName
+                    to: $0.antiphon, weekName: macroContext.weekName, isFirstVespers: keepsAlleluia, season: macroContext.seasonWeekName
                 ), psalmNumber: $0.psalmNumber
             )
         }
         englishAntiphons = englishAntiphons.map {
-            $0.map { Self.applyingSeasonalAlleluia(to: $0, weekName: macroContext.weekName, isFirstVespers: macroContext.isFirstVespers, english: true, season: macroContext.seasonWeekName) }
+            $0.map { Self.applyingSeasonalAlleluia(to: $0, weekName: macroContext.weekName, isFirstVespers: keepsAlleluia, english: true, season: macroContext.seasonWeekName) }
         }
 
         var units: [Unit] = []
@@ -2200,7 +2952,10 @@ public struct HourAssembler {
                 ? gloriaUnits(resolver: resolver, macroContext: macroContext, englishResolver: englishResolver).count : 0
             var psalms: [(title: String, content: [Unit])] = []
             for (offset, number) in numbers.enumerated() {
-                var (title, content) = psalmUnits(number: number, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver)
+                var (title, content) = psalmUnits(
+                    number: number, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver,
+                    englishNumber: index == 4 ? englishFifthPsalm : nil
+                )
                 if offset < numbers.count - 1 { content.removeLast(min(gloriaCount, content.count)) }
                 psalms.append((title, content))
             }
@@ -2233,11 +2988,15 @@ public struct HourAssembler {
             // (Sunday Lauds from Septuagesima, St Thomas Aquinas on Quinquagesima Sunday,
             // 7 March 2038) matches no psalm, and its leftover ", *" shows it.
             let lostAlleluia = pair.antiphon.trimmingCharacters(in: .whitespaces).hasPrefix(",")
+            // Under 1954 a Vespers that isn't of a double says only the antiphon's opening first.
+            let doubled = antiphonsDoubled(hour: .vesperae, rank: macroContext.winningRank, path: doublingPath ?? office)
+            let openingLatin = doubled ? pair.antiphon : Self.antiphonIncipit(pair.antiphon)
+            let openingEnglish = doubled ? english : english.map(Self.antiphonIncipit)
             let (taggedPsalmContent, latinMatched, englishMatched) = lostAlleluia ? (psalmContent, false, false)
-                : Self.applyingAntiphonDagger(antiphon: pair.antiphon, englishAntiphon: english, psalmContent: psalmContent)
+                : Self.applyingAntiphonDagger(antiphon: openingLatin, englishAntiphon: openingEnglish, psalmContent: psalmContent)
             psalmContent = taggedPsalmContent
-            let antiphonText = latinMatched ? "\(pair.antiphon) ‡" : pair.antiphon
-            let englishAntiphonText = englishMatched ? english.map { "\($0) ‡" } : english
+            let antiphonText = latinMatched ? "\(openingLatin) ‡" : openingLatin
+            let englishAntiphonText = englishMatched ? openingEnglish.map { "\($0) ‡" } : openingEnglish
 
             units.append(.antiphon(antiphonText, english: englishAntiphonText))
             psalmCounter += 1
@@ -2475,6 +3234,56 @@ public struct HourAssembler {
         return "\(word), * \(lower), \(lower)."
     }
 
+    /// `$antecapitulum` (`horascommon.pl:1253-1262`): *a capitulo* says today's antiphons
+    /// only if today has its own `[Ant Vespera 3]` or `[Ant Vespera]`, or, from the II
+    /// class up, its Commune has; otherwise the whole psalmody is tomorrow's (20 January
+    /// 2026: Ss. Fabian and Sebastian have none, so St Agnes's antiphons and psalms).
+    func aCapituloHasAntiphons(_ preceding: OccurrenceResult) -> Bool {
+        let resolver = SectionResolver(corpus: corpus, context: context)
+        let path = preceding.winningPath
+        if resolver.sectionExists(path: path, section: "Ant Vespera 3") || resolver.sectionExists(path: path, section: "Ant Vespera") { return true }
+        guard preceding.winningRank.numericPrecedence >= 5,
+            let commune = Self.communeFallbackPath(preceding.winningRank.communeReference, resolver: resolver)
+        else { return false }
+        return resolver.sectionExists(path: commune, section: "Ant Vespera 3") || resolver.sectionExists(path: commune, section: "Ant Vespera")
+    }
+
+    /// The English column's fifth psalm at Vespers under 1954, when it differs from the
+    /// Latin's. DO renders the whole Latin column before the English (`horas.pl:60-73`), and
+    /// `psalmi.pl:577-580`'s `$c eq 4` reads a global that only the Latin column's
+    /// Magnificat antiphon sets (`horas.pl:553`): 4 when that antiphon came from the
+    /// Commune chain (`getproprium`, `specials.pl:484`). So in the English column alone the
+    /// Commune's own `Psalm5 Vespera(3)=` can replace the fifth psalm, paired whole with
+    /// the Latin. Confirmed by instrumenting DO: 21 May 2026, the Ascension's octave day
+    /// (`Tempora/Pasc6-4`, `ex Tempora/Pasc5-4`), English Psalm 116 beside Latin 113.
+    /// Only with proper antiphons: the psalter's weekday psalms leave `@antiphones` empty,
+    /// so the check is never reached (15 January 2026).
+    func englishColumnFifthPsalm(office: String, resolver: SectionResolver, macroContext: MacroContext, latin: String) -> String? {
+        guard context.editio == .e1954, macroContext.hour == .vesperae else { return nil }
+        let rule = resolver.sectionExists(path: office, section: "Rule") ? resolver.resolve(path: office, section: "Rule") : ""
+        guard rule.range(of: "no Psalm5", options: .caseInsensitive) == nil else { return nil }
+        // `ant123_special` (`horas.pl:478`): the O antiphons don't touch `$c`.
+        if office.hasPrefix("Tempora"), macroContext.month == 12, (17...23).contains(macroContext.day) { return nil }
+        let communeReference = macroContext.winningRank.communeReference
+        let weekName = macroContext.weekName
+        let ind = macroContext.isFirstVespers ? 1 : 3
+        func fromCommune(_ section: String) -> Bool? {
+            if resolver.sectionExists(path: office, section: section) { return false }
+            return Self.communeChainLocation(communeReference: communeReference, section: section, resolver: resolver, weekName: weekName) != nil
+                ? true : nil
+        }
+        guard (fromCommune("Ant \(ind)") ?? fromCommune("Ant \(4 - ind)")) == true,
+            let first = Self.paschalCommuneFallbackPath(communeReference, weekName: weekName, resolver: resolver),
+            resolver.sectionExists(path: first, section: "Rule")
+        else { return nil }
+        let communeRule = resolver.resolve(path: first, section: "Rule")
+        var keys: [(String, String)] = []
+        if !macroContext.isFirstVespers { keys += [(rule, "Psalm5 Vespera3="), (communeRule, "Psalm5 Vespera3=")] }
+        keys += [(rule, "Psalm5 Vespera="), (communeRule, "Psalm5 Vespera=")]
+        guard let number = keys.lazy.compactMap({ Self.value(forRuleKey: $0.1, in: $0.0) }).first, number != latin else { return nil }
+        return number
+    }
+
     /// The `[Rule]` field's `"Psalm5 Vespera3=NNN"` (today's own second Vespers,
     /// preferred) or `"Psalm5 Vespera=NNN"` (fallback, presumably first Vespers) entry —
     /// see `assemblePsalmodia`'s doc comment for the confirmed real example.
@@ -2502,11 +3311,12 @@ public struct HourAssembler {
     /// `$c` check never actually passes. Removed rather than reconciled: there's no
     /// principled, safely-portable version of "was `$c` left at 4 by some earlier,
     /// unrelated `getproprium` call" to reconstruct.
-    func festalFifthPsalmNumber(office: String, resolver: SectionResolver, isFirstVespers: Bool) -> String? {
+    func festalFifthPsalmNumber(office: String, resolver: SectionResolver, isFirstVespers: Bool, noFallback: Bool = false) -> String? {
         guard resolver.sectionExists(path: office, section: "Rule") else { return nil }
         let ruleText = resolver.resolve(path: office, section: "Rule")
         let preferredKey = isFirstVespers ? "Psalm5 Vespera=" : "Psalm5 Vespera3="
         let fallbackKey = isFirstVespers ? "Psalm5 Vespera3=" : "Psalm5 Vespera="
+        if noFallback, isFirstVespers { return Self.value(forRuleKey: preferredKey, in: ruleText) }
         return Self.value(forRuleKey: preferredKey, in: ruleText) ?? Self.value(forRuleKey: fallbackKey, in: ruleText)
     }
 
@@ -2541,7 +3351,8 @@ public struct HourAssembler {
     /// only scans text that actually ends up in a `Unit`.
     /// Returns the psalm's title (`psalmTitle(baseNumber:range:fileText:)`) with its units.
     func psalmUnits(
-        number: String, resolver: SectionResolver, macroContext: MacroContext, englishResolver: SectionResolver?
+        number: String, resolver: SectionResolver, macroContext: MacroContext, englishResolver: SectionResolver?,
+        englishNumber: String? = nil
     ) -> (title: String, units: [Unit]) {
         let parsed = PsalmVerseRange.parse(number)
         let baseNumber = parsed?.base ?? number
@@ -2561,9 +3372,11 @@ public struct HourAssembler {
             return verses.map { PsalmVerse(reference: $0.reference, firstHalf: strip($0.firstHalf), secondHalf: strip($0.secondHalf)) }
         }
         let latinVerses = suppressed(Self.versesInRange(range, of: text))
+        let englishPath = englishNumber.map { "Psalterium/Psalmorum/Psalm\(PsalmVerseRange.parse($0)?.base ?? $0)" } ?? path
+        let englishRange = englishNumber.map { PsalmVerseRange.parse($0)?.range } ?? range
         let englishVerses: [PsalmVerse]? = englishResolver.flatMap { eng in
-            guard eng.sectionExists(path: path, section: RawSectionParser.wholeFileSectionName) else { return nil }
-            return suppressed(Self.versesInRange(range, of: eng.resolvePsalmText(path: path, section: RawSectionParser.wholeFileSectionName)))
+            guard eng.sectionExists(path: englishPath, section: RawSectionParser.wholeFileSectionName) else { return nil }
+            return suppressed(Self.versesInRange(englishRange, of: eng.resolvePsalmText(path: englishPath, section: RawSectionParser.wholeFileSectionName)))
         }
         var units = Self.pairedVerses(latin: latinVerses, english: englishVerses)
         units.append(contentsOf: gloriaUnits(resolver: resolver, macroContext: macroContext, englishResolver: englishResolver))
@@ -2798,8 +3611,19 @@ public struct HourAssembler {
             let numberedLocation = resolvedLocation(
                 office: office, communeReference: communeReference, section: "Ant Vespera \(ind)", resolver: resolver, weekName: macroContext.weekName
             )
+            // `getseant` (`specials.pl:594-601, 622-634`): before the psalter, a Septuagesima or
+            // Sexagesima feria takes the Magnificat antiphon the transfer table's `seant` entry
+            // names, a Gospel antiphon displaced from its own day (*Semen est*, Thursday 28
+            // February 2030).
+            let seantLoc: (path: String, section: String)? = {
+                guard context.editio == .e1954, macroContext.year > 0,
+                    office.range(of: "Tempora/Quadp[12]", options: .regularExpression) != nil,
+                    let file = calendar.scriptureAntiphonTransfer(day: macroContext.day, month: macroContext.month, year: macroContext.year)
+                else { return nil }
+                return resolver.sectionExists(path: "Tempora/\(file)", section: "Ant 3") ? ("Tempora/\(file)", "Ant 3") : nil
+            }()
             let majorSpecialLoc = majorSpecialAntLocation(ind: ind, dayOfWeek: macroContext.dayOfWeek, resolver: resolver)
-            return oAntiphonLoc ?? monthdayLoc ?? plainLocation ?? swappedIndexLoc ?? numberedLocation ?? majorSpecialLoc
+            return oAntiphonLoc ?? monthdayLoc ?? plainLocation ?? swappedIndexLoc ?? numberedLocation ?? seantLoc ?? majorSpecialLoc
         }
         if let location = antiphonLocation(resolver) {
             let englishLocation = englishResolver.flatMap(antiphonLocation) ?? location
@@ -2817,7 +3641,10 @@ public struct HourAssembler {
                         .map { Self.applyingSeasonalAlleluia(to: $0, weekName: macroContext.weekName, isFirstVespers: macroContext.isFirstVespers, english: true, season: macroContext.seasonWeekName) }
                         .map { substituteName(in: $0, office: office, resolver: eng, isAntiphon: true) }
                 }
-                units.append(.antiphon(antiphon, english: english))
+                // Under 1954 doubled only for a double or an O antiphon (`horas.pl:478-485`).
+                let doubled = antiphonsDoubled(hour: .vesperae, rank: macroContext.winningRank, path: office, canticle: true)
+                    || Self.oAntiphonLocation(office: office, day: day, month: month, resolver: resolver) != nil
+                units.append(.antiphon(doubled ? antiphon : Self.antiphonIncipit(antiphon), english: doubled ? english : english.map(Self.antiphonIncipit)))
                 units.append(contentsOf: magnificatVerses(resolver: resolver, englishResolver: englishResolver))
                 units.append(contentsOf: gloriaUnits(resolver: resolver, macroContext: macroContext, englishResolver: englishResolver))
                 units.append(.antiphon(Self.closingAntiphon(antiphon), english: english.map(Self.closingAntiphon)))
@@ -2842,7 +3669,9 @@ public struct HourAssembler {
         office: String, section: String, day: Int, month: Int, year: Int, tomorrow: Bool, resolver: SectionResolver
     ) -> (path: String, section: String)? {
         guard Self.participatesInMonthdayMerge(office: office) else { return nil }
-        guard let key = Computus.monthday(day: day, month: month, year: year, tomorrow: tomorrow) else { return nil }
+        guard let key = Computus.monthday(
+            day: day, month: month, year: year, tomorrow: tomorrow, modernStyle: resolver.context.editio == .e1962
+        ) else { return nil }
         let path = resolver.context.rite.adjusted("Tempora/\(key)", latin: resolver.corpus)
         return resolver.sectionExists(path: path, section: section) ? (path, section) : nil
     }
@@ -3051,7 +3880,7 @@ public struct HourAssembler {
         // narrow condition rather than guessing it might apply more broadly.
         // `checkmtv` tests the version name (`1955|196[03]`), so the Dominican office ("1962")
         // keeps the older text unless its rule says `;mtv` (21 April 2026, *Hódie lætus*).
-        let mtv = context.rite != .dominicanus || macroContext.winningRule.range(of: ";mtv", options: .caseInsensitive) != nil
+        let mtv = (context.rite != .dominicanus && context.editio == .e1962) || macroContext.winningRule.range(of: ";mtv", options: .caseInsensitive) != nil
         let rawHymnusIsRevised = mtv && macroContext.winningRule.range(of: "C[45]", options: .regularExpression) != nil
         // `hymnusmajor`'s own reset-to-plain guard (`specials/hymni.pl:74-81`), confirmed
         // real and ported this session: `checkmtv` matches on the *Rule* field, which can
@@ -3094,10 +3923,18 @@ public struct HourAssembler {
         // proper to her own office, not the Commune's generic one) — this project's
         // engine used to skip straight past it to the Commune's "Iesu, corona
         // Virginum" (Commune of Virgins), since it never tried the indexed key at all.
-        let hymnusFromIndexedSection = macroContext.isFirstVespers ? nil : lookup("\(hymnusBaseSection) 3")
-        if let hymnus = hymnusFromIndexedSection ?? lookup(hymnusBaseSection, majorSpecialSection: "Hymnus Vespera") {
-            let latinStanzas = Self.hymnStanzas(hymnus.latin)
-            let englishStanzas = hymnus.english.map(Self.hymnStanzas)
+        // `hymni.pl:80-83`, before 1955: when the hymns are shifted, Vespers says Lauds'
+        // (`hymnshift`, the transfer table's `Hy` entry `2`).
+        let hymnShifted = context.editio == .e1954 && macroContext.year > 0
+            && calendar.hymnTransfer(day: macroContext.day, month: macroContext.month, year: macroContext.year) == 2
+        let hymnusSection = hymnShifted ? "Hymnus Laudes" : hymnusBaseSection
+        let hymnusFromIndexedSection = macroContext.isFirstVespers ? nil : lookup("\(hymnusSection) 3")
+        if let hymnus = hymnusFromIndexedSection ?? lookup(hymnusSection, majorSpecialSection: "Hymnus Vespera") {
+            let rule = macroContext.winningRule
+            let latinStanzas = Self.hymnStanzas(withDoxology(hymnus.latin, office: office, rule: rule, macroContext: macroContext, resolver: resolver))
+            let englishStanzas = englishResolver.flatMap { eng in
+                hymnus.english.map { Self.hymnStanzas(withDoxology($0, office: office, rule: rule, macroContext: macroContext, resolver: eng)) }
+            } ?? hymnus.english.map(Self.hymnStanzas)
             let pairEnglish = englishStanzas?.count == latinStanzas.count
             let units = latinStanzas.enumerated().map { index, stanza in
                 Unit.prose(stanza, english: pairEnglish ? englishStanzas?[index] : nil)
@@ -3631,6 +4468,7 @@ public struct HourAssembler {
         switch hour {
         case .laudes: ("Psalterium/Special/Major Special", "Preces feriales Laudes")
         case .prima: ("Psalterium/Special/Prima Special", "Preces feriales Prima")
+        case .tertia, .sexta, .nona: ("Psalterium/Special/Minor Special", "Preces Feriales")
         default: ("Psalterium/Special/Major Special", "Preces feriales Vespera")
         }
     }
@@ -3638,11 +4476,26 @@ public struct HourAssembler {
     func shouldShowPrecesFeriales(
         winner: OccurrenceResult, weekName: String, dayOfWeek: Int, month: Int, rule: String, hour: CanonicalHour = .vesperae
     ) -> Bool {
-        guard !winner.winningPath.hasPrefix("Sancti") else { return false }
+        // Before 1955 a saint's vigil has them too (23 June 2026), below.
+        guard !winner.winningPath.hasPrefix("Sancti") || context.editio == .e1954 else { return false }
         guard rule.range(of: "Omit.*? Preces", options: [.regularExpression, .caseInsensitive]) == nil else { return false }
         guard weekName.range(of: "Pasc[67]", options: [.regularExpression, .caseInsensitive]) == nil else { return false }
 
         let title = winner.winningRank.title
+        if context.editio == .e1954 {
+            // `preces.pl:15-35` before 1955: every weekday of the season, not only Wednesday
+            // and Friday, and certain vigils; `$duplex` from the title and the rank's name.
+            guard !winner.winningPath.contains("C12"), Self.duplexDegree(winner.winningRank) <= 2 else { return false }
+            guard dayOfWeek != 0, !(dayOfWeek == 6 && hour == .vesperae) else { return false }
+            let ember = isEmberDay(weekName: weekName, dayOfWeek: dayOfWeek, month: month, winningRankTitle: title)
+            let rankLine = "\(title) \(winner.winningRank.degreeLabel)"
+            let temporal = !winner.winningPath.hasPrefix("Sancti")
+                && (rule.range(of: "Preces", options: .caseInsensitive) != nil
+                    || weekName.range(of: "Adv|Quad(?!p)", options: .regularExpression) != nil || ember)
+            return temporal
+                || (rankLine.range(of: "vigil", options: .caseInsensitive) != nil
+                    && rankLine.range(of: "Epi|Pasc", options: .regularExpression) == nil)
+        }
         let isDuplexOrHigher = title.range(of: "duplex", options: .caseInsensitive) != nil
             && title.range(of: "semiduplex", options: .caseInsensitive) == nil
         guard !isDuplexOrHigher else { return false }
@@ -3683,15 +4536,144 @@ public struct HourAssembler {
         ) else { return nil }
 
         let (precesPath, precesSection) = Self.precesLocation(macroContext.hour)
-        let text = resolver.resolve(path: precesPath, section: precesSection)
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let latinUnits = Self.unitsFromPrecesLines(lines)
-
-        let englishUnits: [Unit]? = englishResolver.map { eng in
-            let englishText = eng.resolve(path: precesPath, section: precesSection)
-            return Self.unitsFromPrecesLines(englishText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init))
+        let divinoAfflatu = context.editio == .e1954
+        func lines(_ resolver: SectionResolver) -> [String] {
+            let all = resolver.resolve(path: precesPath, section: precesSection).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            return divinoAfflatu ? all.map(Self.precesLineAsShown) : all
         }
+        let latinUnits = Self.unitsFromPrecesLines(lines(resolver))
+        let englishUnits: [Unit]? = englishResolver.map { Self.unitsFromPrecesLines(lines($0)) }
         return Section(kind: .precesFeriales, units: Self.mergeEnglish(latinUnits, englishUnits))
+    }
+
+    /// `specials.pl:281-296` and `getsuffragium` (`orationes.pl:884-937`), before 1955: the
+    /// suffrage of the saints after the collects at Lauds and Vespers when
+    /// `checksuffragium` allows it, not in Passiontide; `Major Special`'s `[Suffragium]`,
+    /// which chooses Our Lady's own form in her Little Office and on her Saturday, and the
+    /// Paschal one in Eastertide.
+    func assembleSuffragium(
+        winner: OccurrenceResult, resolver: SectionResolver, macroContext: MacroContext, englishResolver: SectionResolver?
+    ) -> Section? {
+        guard context.editio == .e1954, !macroContext.weekName.hasPrefix("Quad5"), !macroContext.weekName.hasPrefix("Quad6"),
+            suffragiumSaid(winner: winner, macroContext: macroContext)
+        else { return nil }
+        let path = "Psalterium/Special/Major Special"
+        // `$commune` for `[Suffragium]`'s "(sed commune C1[012] dicitur)": the office's
+        // Commune (13 February 2026, Our Lady on Saturday: *Sancti omnes intercédant*).
+        // `getsuffragium` sets C10 when she is only commemorated (`orationes.pl:887-888`),
+        // but `Major Special` is already cached by then, so it changes nothing (10 July
+        // 2026: *Beáta Dei Génitrix*).
+        let commune = "\(winner.winningRank.communeReference) \(winner.winningPath)"
+        func lines(_ resolver: SectionResolver) -> [String] {
+            var suffrageResolver = resolver
+            suffrageResolver.context.commune = commune
+            return suffrageResolver.resolve(path: path, section: "Suffragium").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        }
+        // The antiphon, the versicle, *Orémus* and the collect with its conclusion; DO's
+        // red "Oratio" label and the `_` spacers aren't shown.
+        func units(_ resolver: SectionResolver) -> [Unit] {
+            var result: [Unit] = []
+            var pending: [String] = []
+            func flush() {
+                result += Self.unitsFromPrecesLines(pending)
+                pending = []
+            }
+            for raw in lines(resolver) {
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                if line.isEmpty || line == "_" || line.hasPrefix("!") { continue }
+                if line.hasPrefix("$") {
+                    pending += resolver.expandMacroLine(line).split(separator: "\n").map(String.init)
+                } else if line.hasPrefix("Ant. ") {
+                    flush()
+                    result.append(.antiphon(String(line.dropFirst(5)), english: nil))
+                } else {
+                    pending.append(Self.precesLineAsShown(line))
+                }
+            }
+            flush()
+            return result
+        }
+        let latinUnits = units(resolver)
+        guard !latinUnits.isEmpty else { return nil }
+        return Section(kind: .suffragium, units: Self.mergeEnglish(latinUnits, englishResolver.map(units)))
+    }
+
+    /// A preces line as DO's page shows it (1954): a whole-line rubric without its «»
+    /// quotes, and a direction inside a text, *(percutit sibi pectus)*, as plain words.
+    static func precesLineAsShown(_ line: String) -> String {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("/:"), trimmed.hasSuffix(":/"), !trimmed.dropFirst(2).contains("/:") {
+            return "/:" + plainRubric(trimmed) + ":/"
+        }
+        return line.replacingOccurrences(of: "/:", with: "").replacingOccurrences(of: ":/", with: "")
+    }
+
+    /// `preces('Dominicales…')` (`preces.pl:37-68`) and `getpreces` (`:73-105`) under 1954:
+    /// at Prime and Compline, the *preces dominicales* when the ferial ones are said, or
+    /// when no commemoration of rank 3 or more, or of an octave, is made and the office
+    /// isn't of an octave; with the ferial ones, the rubric *flexis genibus* first. Prime
+    /// says them in two parts, before and after its ferial preces (`part` 1 and 2).
+    func assemblePrecesDominicales(
+        part: Int, winner: OccurrenceResult, day: Int, month: Int, year: Int, resolver: SectionResolver,
+        macroContext: MacroContext, englishResolver: SectionResolver?
+    ) -> Section? {
+        guard context.editio == .e1954, macroContext.hour == .prima || macroContext.hour == .completorium else { return nil }
+        let rule = macroContext.winningRule
+        guard !winner.winningPath.contains("C12"), rule.range(of: "Omit.*? Preces", options: [.regularExpression, .caseInsensitive]) == nil,
+            Self.duplexDegree(winner.winningRank) <= 2,
+            macroContext.weekName.range(of: "Pasc[67]", options: [.regularExpression, .caseInsensitive]) == nil
+        else { return nil }
+        let feriales = shouldShowPrecesFeriales(
+            winner: winner, weekName: macroContext.weekName, dayOfWeek: macroContext.dayOfWeek, month: month, rule: rule, hour: macroContext.hour
+        )
+        if !feriales {
+            let engine = Commemorations(corpus: corpus, context: context, calendar: calendar)
+            // A feria that isn't privileged is not commemorated, so not counted (`getcommemoratio`;
+            // Our Lady on Saturday, 20 June 2026, over the Saturday "post Octavam Pentecostes").
+            // At Compline `preces.pl:43-58` reads `$commemoratio` (the concurrent office, else
+            // today's first commemoration) and today's `@commemoentries`, not tomorrow's: a
+            // double commemorated at a Sunday's first Vespers doesn't stop them (St Aloysius,
+            // 20 June 2026).
+            let complineEntries: [Commemoration]? = macroContext.hour == .completorium
+                ? engine.divinoAfflatuVespers(day: day, month: month, year: year).map { vespers in
+                    let today = vespers.commemorations.filter { $0.winnersSection == nil && $0.ind == 3 && !$0.path.hasPrefix("Tempora") }
+                    guard let commemoratio = vespers.concurrent ?? vespers.commemorations.first(where: { $0.winnersSection == nil && $0.ind == 3 }) else { return [] }
+                    return [commemoratio] + today
+                }
+                : nil
+            let commemorated = (complineEntries ?? engine.laudsCommemorations(day: day, month: month, year: year))
+                .filter { c in
+                    !(c.rank.numericPrecedence < 2.1 && c.rank.numericPrecedence != 1.15
+                        && c.rank.degreeLabel.range(of: "Feria", options: .caseInsensitive) != nil)
+                }
+            func octave(_ rank: OfficeRank) -> Bool { "\(rank.title);;\(rank.degreeLabel)".range(of: "Octav", options: .caseInsensitive) != nil }
+            // `checkcommemoratio`: an office's own first `[Commemoratio…]` naming an octave
+            // counts too (the Sunday commemorating St Joseph's octave, 26 April 2026).
+            func commemoratesOctave(_ path: String) -> Bool {
+                guard let section = ["Commemoratio", "Commemoratio 1", "Commemoratio 2", "Commemoratio 3"]
+                    .first(where: { resolver.sectionExists(path: path, section: $0) })
+                else { return false }
+                return resolver.unresolvedBody(path: path, section: section)?.joined(separator: "\n")
+                    .range(of: "octav", options: .caseInsensitive) != nil
+            }
+            guard !commemorated.contains(where: { $0.rank.numericPrecedence >= 3 || octave($0.rank) || commemoratesOctave($0.path) }) else { return nil }
+            let own = "\(winner.winningRank.title);;\(winner.winningRank.degreeLabel)"
+            guard own.range(of: "octav", options: .caseInsensitive) == nil || own.range(of: "post octav", options: .caseInsensitive) != nil
+            else { return nil }
+            guard !commemoratesOctave(winner.winningPath) else { return nil }
+        }
+        let location = macroContext.hour == .completorium
+            ? ("Psalterium/Special/Minor Special", "Preces Dominicales")
+            : ("Psalterium/Special/Prima Special", "Preces Dominicales Prima \(part == 1 ? 1 : 2)")
+        func lines(_ resolver: SectionResolver) -> [String] {
+            var result: [String] = []
+            if feriales { result += resolver.expandMacroLine("$rubrica Preces flexis genibus").split(separator: "\n").map(String.init) }
+            result += resolver.resolve(path: location.0, section: location.1).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            return result.map(Self.precesLineAsShown)
+        }
+        let latinUnits = Self.unitsFromPrecesLines(lines(resolver))
+        let englishUnits = englishResolver.map { Self.unitsFromPrecesLines(lines($0)) }
+        return Section(kind: .precesDominicales, units: Self.mergeEnglish(latinUnits, englishUnits))
     }
 
     /// Pairs two independently-classified `Unit` arrays for the same content (Latin and
@@ -3701,6 +4683,43 @@ public struct HourAssembler {
     /// Latin-only if the counts don't match or a pair's shapes diverge (e.g. one side
     /// classified a line as `.rubric` and the other as `.prose`) — never guesses at a
     /// pairing it isn't sure of.
+    /// Pairs two columns read apart, unit by unit while their kinds agree; a Latin
+    /// *Orémus.* the English doesn't have stands alone.
+    /// Pairs each Latin unit with the next English unit of the same kind, leaving a
+    /// Latin unit with no counterpart (a rubric only the Latin has) without English.
+    static func kindAlignedMerge(_ latinUnits: [Unit], _ englishUnits: [Unit]) -> [Unit] {
+        func kind(_ unit: Unit) -> String { String(String(describing: unit).prefix { $0 != "(" }) }
+        var result: [Unit] = []
+        var j = 0
+        for latin in latinUnits {
+            if j < englishUnits.count, kind(latin) == kind(englishUnits[j]) {
+                result.append(mergeEnglish([latin], [englishUnits[j]])[0])
+                j += 1
+            } else {
+                result.append(latin)
+            }
+        }
+        return result
+    }
+
+    static func alignedMerge(_ latinUnits: [Unit], _ englishUnits: [Unit]) -> [Unit] {
+        var result: [Unit] = []
+        var j = 0
+        for latin in latinUnits {
+            if case .prose(let text, _) = latin, text.trimmingCharacters(in: .whitespaces) == "Orémus.",
+                j < englishUnits.count, !{ if case .prose(let e, _) = englishUnits[j] { e.hasPrefix("Let us pray") } else { false } }()
+            {
+                result.append(latin)
+                continue
+            }
+            guard j < englishUnits.count else { result.append(latin); continue }
+            let merged = mergeEnglish([latin], [englishUnits[j]])
+            result.append(merged[0])
+            j += 1
+        }
+        return result
+    }
+
     static func mergeEnglish(_ latinUnits: [Unit], _ englishUnits: [Unit]?) -> [Unit] {
         guard let englishUnits, englishUnits.count == latinUnits.count else { return latinUnits }
         return zip(latinUnits, englishUnits).map { latin, english in

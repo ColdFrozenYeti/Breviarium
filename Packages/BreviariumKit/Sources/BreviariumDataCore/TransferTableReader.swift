@@ -10,7 +10,7 @@ public enum TransferTableReader {
     /// subfolders alongside them (`Augustanae`, `Monacensis`, etc., each a
     /// `$dioecesis`-specific override tree `Directorium.pm` only consults when a
     /// diocese is selected, which this project's alpha never does).
-    public static func readAll(transferRoot: URL) throws -> [String: [String: String]] {
+    public static func readAll(transferRoot: URL, versionKey: String = "1960") throws -> [String: [String: String]] {
         let fileManager = FileManager.default
         let entries = try fileManager.contentsOfDirectory(at: transferRoot, includingPropertiesForKeys: nil)
 
@@ -18,7 +18,7 @@ public enum TransferTableReader {
         for fileURL in entries where fileURL.pathExtension.lowercased() == "txt" {
             let key = fileURL.deletingPathExtension().lastPathComponent
             let text = try String(contentsOf: fileURL, encoding: .utf8)
-            tables[key] = TransferResolver.parseEntries(text)
+            tables[key] = TransferResolver.parseEntries(text, versionKey: versionKey)
         }
         return tables
     }

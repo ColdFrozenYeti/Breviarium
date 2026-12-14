@@ -31,17 +31,20 @@ func renderedMartyrology(_ hour: Hour) -> String {
     return martyrologyComparable(units.flatMap(oracleComparisonTexts).joined(separator: " "))
 }
 
-private func martyrologyProblems(archive: [String: String], prefix: String, year: Int, bundle: DataBundle) -> (checked: Int, problems: [String]) {
+private func martyrologyProblems(
+    archive: [String: String], prefix: String, year: Int, bundle: DataBundle, editio: Editio = .e1962
+) -> (checked: Int, problems: [String]) {
     let corpus = bundle.makeLatinCorpus(psalter: .vulgate)
-    let calendar = bundle.makeSanctoralCalendar()
+    let calendar = bundle.makeSanctoralCalendar(rite: .romanus, editio: editio)
     var checked = 0
     var problems: [String] = []
     var (day, month, y) = (1, 1, year)
     while y == year {
         let date = String(format: "%04d-%02d-%02d", y, month, day)
-        if let text = archive["\(prefix)/\(date)_priestN_bilingual.tsv"], let expected = fixtureMartyrology(text) {
+        // The 1954 pages keep DO's J (`LatinOrthography.normalize` is a no-op on the others).
+        if let text = archive["\(prefix)/\(date)_priestN_bilingual.tsv"], let expected = fixtureMartyrology(text).map({ LatinOrthography.normalize($0) }) {
             let context = ConditionalContextBuilder.build(
-                day: day, month: month, year: y, ad: "Prima", rubrica: "Rubrics 1960 - 1960", corpus: corpus, sanctoralCalendar: calendar
+                day: day, month: month, year: y, ad: "Prima", rubrica: Rite.romanus.doVersion(editio: editio), corpus: corpus, sanctoralCalendar: calendar
             )
             let actual = MartyrologyAssembler(corpus: corpus, context: context, calendar: calendar)
                 .assemble(day: day, month: month, year: y).map(renderedMartyrology)
@@ -76,6 +79,30 @@ private func martyrologyProblems(archive: [String: String], prefix: String, year
     let result = martyrologyProblems(archive: archive, prefix: "2044", year: 2044, bundle: bundle)
     #expect(result.checked == 366, "checked \(result.checked)")
     #expect(result.problems.isEmpty, "\n\(result.problems.prefix(30).joined(separator: "\n"))")
+}
+
+/// 2.0 Beta 1 (M7): the 1954 Martyrology, the plain `Martyrologium/`, against DO's
+/// `Divino Afflatu - 1954` Prime pages, 2025-2040 and the 2044 hold-out.
+@Test func edition1954Martyrology() async throws {
+    guard let bundle = RealCorpus.bundle else { return }
+    var checked = 0
+    var problems: [String] = []
+    for year in auditYears {
+        guard let archive = try await OracleFixture.shared.hourYear(set: "da1954/hours", hour: .prima, year: year) else { continue }
+        let result = martyrologyProblems(archive: archive, prefix: "\(year)", year: year, bundle: bundle, editio: .e1954)
+        checked += result.checked
+        problems += result.problems
+    }
+    let holdout = OracleFixture.repoRoot.appendingPathComponent("data/oracle-fixtures/da1954/holdout/2044-Prima.tar.gz")
+    if FileManager.default.fileExists(atPath: holdout.path) {
+        let result = martyrologyProblems(
+            archive: try OracleFixture.extractAndRead(archive: holdout), prefix: "2044", year: 2044, bundle: bundle, editio: .e1954
+        )
+        checked += result.checked
+        problems += result.problems
+    }
+    #expect(checked >= 365, "checked \(checked)")
+    #expect(problems.isEmpty, "\n\(problems.count) dates:\n\(problems.prefix(30).joined(separator: "\n"))")
 }
 
 @Test func martyrologyMoonAge() {

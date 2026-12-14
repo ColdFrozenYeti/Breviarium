@@ -103,7 +103,9 @@ struct BreviariumProvider: TimelineProvider {
         guard let office = WidgetStore.office, let d = today.day, let m = today.month, let y = today.year else {
             return [BreviariumEntry(date: now, day: nil, theme: settings.theme, font: settings.font)]
         }
-        return office.timeline(day: d, month: m, year: y, rite: settings.rite, officium: settings.officium, psalter: settings.psalter)
+        return office.timeline(
+            day: d, month: m, year: y, rite: settings.rite, officium: settings.officium, psalter: settings.psalter, editio: settings.editio.effective(for: settings.rite)
+        )
             .map { item in
                 let start = calendar.date(bySettingHour: item.clockHour, minute: 0, second: 0, of: now) ?? now
                 return BreviariumEntry(date: start, day: item.entry, theme: settings.theme, font: settings.font)

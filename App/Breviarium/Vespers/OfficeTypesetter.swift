@@ -293,6 +293,8 @@ struct OfficeTypesetter {
         case .epistolella: "EPISTOLELLA"
         case .responsoriumBreve: "RESPONSORIUM BREVE"
         case .confessio: "CONFESSIO"
+        case .precesDominicales: "PRECES DOMINICALES"
+        case .suffragium: "SUFFRAGIUM"
         }
     }
 
@@ -486,7 +488,13 @@ struct OfficeTypesetter {
                 plain.append(character)
             }
         }
-        let text = plain.replacingOccurrences(of: "+", with: "✠")
+        // *Dómine, lábia + mea apéries* signs the lips with the small cross, ✙︎, as
+        // *Convérte nos ✙︎* at Compline, not with ✠ (decided 2026-12-14). DO marks it
+        // `++`, its Gospel sign, and prints a plain +; the Kit keeps DO's text.
+        let text = plain
+            .replacingOccurrences(of: #"(l[aá]bia) \+ (mea)"#, with: "$1 ✙︎ $2", options: .regularExpression)
+            .replacingOccurrences(of: #"(O Lord,) \+ (open)"#, with: "$1 ✙︎ $2", options: .regularExpression)
+            .replacingOccurrences(of: "+", with: "✠")
         let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
         for range in rubricRanges where NSMaxRange(range) <= result.length {
             result.addAttribute(.foregroundColor, value: rubricColor, range: range)

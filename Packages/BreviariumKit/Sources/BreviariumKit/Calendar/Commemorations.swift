@@ -22,6 +22,15 @@ public struct Commemoration: Equatable, Sendable {
     /// before this field existed, reusing the winning office's own `ind` for every
     /// commemoration regardless of source).
     public var ind: Int
+    /// Before 1955, the Vespers winner's own `[Commemoratio]` section that brings this
+    /// commemoration (`orationes.pl:265-334`), said from that section as `getrefs` reads
+    /// it: `path` is then the winner's file. `Tempora/Pasc6-0`'s `@Tempora/Pasc5-4:Oratio`
+    /// (the Ascension's octave under the Sunday after it).
+    public var winnersSection: String? = nil
+    /// An `@file:Oratio` reference's substitutions, applied to the antiphon, the versicle
+    /// and the collect (`getrefs`, `orationes.pl:1098-1100`), in each language.
+    public var substitutions: String? = nil
+    public var englishSubstitutions: String? = nil
 }
 
 /// Decides which offices are commemorated at the Vespers `Concurrence` says is actually
@@ -72,6 +81,7 @@ public struct Commemorations {
     /// The commemorations for the Vespers actually prayed on the evening of `day`, as
     /// decided by `Concurrence.resolve(day:month:year:)`.
     public func resolve(day: Int, month: Int, year: Int) -> [Commemoration] {
+        if context.editio == .e1954 { return divinoAfflatuVespers(day: day, month: month, year: year)?.commemorations ?? [] }
         let concurrence = Concurrence(corpus: corpus, context: context, calendar: calendar)
         guard let result = concurrence.resolve(day: day, month: month, year: year) else { return [] }
 
@@ -342,7 +352,9 @@ public struct Commemorations {
     /// `@commemoentries` holds after `occurrence()`'s own winner selection
     /// (`Occurrence.swift` ports that selection itself; this reconstructs the losing
     /// side from the same two sources it reads).
-    private func runnersUp(day: Int, month: Int, year: Int, winnerPath: String, ind: Int) -> [Commemoration] {
+    /// `keepSimplex`: before 1955, the Simplex offices too, for `divinoAfflatuVespers` to
+    /// filter as DO does.
+    func runnersUp(day: Int, month: Int, year: Int, winnerPath: String, ind: Int, keepSimplex: Bool = false) -> [Commemoration] {
         let resolver = SectionResolver(corpus: corpus, context: context)
         var results: [Commemoration] = []
         // `horascommon.pl:1681-1684`: a saint's "Tempora none" clears every commemoration
@@ -353,10 +365,12 @@ public struct Commemorations {
             return []
         }
 
+        let divinoAfflatu = context.editio == .e1954
         let temporalPath = Occurrence.temporalPath(day: day, month: month, year: year, calendar: calendar, corpus: corpus, context: context)
         let temporalRank = OfficeRank(rankFieldValue: resolver.resolveRank(path: temporalPath))
         if temporalPath != winnerPath, let temporalRank,
-            !isTemporaDiscardedBySanctoral1960(day: day, month: month, year: year, temporalRank: temporalRank, winnerPath: winnerPath),
+            !(divinoAfflatu && calendar.isTemporalTransferredAwayThisYear(path: temporalPath, year: year)),
+            divinoAfflatu || !isTemporaDiscardedBySanctoral1960(day: day, month: month, year: year, temporalRank: temporalRank, winnerPath: winnerPath),
             ind != 2 || isTemporaCommemoratedUnderSaint(temporalRank: temporalRank, winnerPath: winnerPath, resolver: resolver)
         {
             results.append(Commemoration(path: temporalPath, rank: temporalRank, ind: ind))
@@ -379,17 +393,43 @@ public struct Commemorations {
             if !calendar.hasOwnTransferEntry(day: day, month: month, year: year),
                 calendar.isTransferredAwayThisYear(candidateKey: candidate, year: year)
             {
+                // Before 1955 the day's saint transferred away leaves `$srank` empty, so
+                // `:364-372` judges a rank of 0, and a I. classis temporal office clears the
+                // Kalendarium's other saints with it (Ss. Processus and Martinian under the
+                // Sacred Heart, the Visitation moved, 2 July 2038).
+                if divinoAfflatu, candidateIndex == 0, let temporalRank {
+                    let t = temporalRank.numericPrecedence
+                    let tLine = "\(temporalRank.title);;\(temporalRank.degreeLabel)"
+                    if t >= 7 || (!matches(tLine, "Dominica(?!.*Trinitatis)|Feria|Sabbato|In Octava") && t >= 6) { break }
+                }
                 continue
             }
             // `horascommon.pl:379`, `$version =~ /1960/`: not the Order's "… - 1962", which
             // keeps a Simplex on a II. classis Sunday (22 August 2027, Ss. Timothy and
             // companions).
-            if isSunday, context.rite != .dominicanus, let temporalRank,
+            if isSunday, context.rite != .dominicanus, !divinoAfflatu, let temporalRank,
                 Self.isDiscardedOnSunday(candidateRank: rank.numericPrecedence, temporalRank: temporalRank.numericPrecedence)
             {
                 continue
             }
-            if ind == 2 {
+            if divinoAfflatu {
+                // `horascommon.pl:364-372` before 1955: a temporal office of rank 7 leaves
+                // no saint below I. classis, and one of rank 6 that isn't a Sunday, feria
+                // or octave day no Simplex; `climit1960` doesn't apply. A Simplex has no
+                // second Vespers (`:338`).
+                // The test is on the day's saint (`$srank`); when it fails, the others go
+                // with it (`@commemoentries = ()`), and when it passes they stay, whatever
+                // their rank (Ss. Basilides and companions after St John of St Facundus
+                // under the Sacred Heart, 12 June 2026).
+                if let temporalRank, candidateIndex == 0 {
+                    let t = temporalRank.numericPrecedence, s = rank.numericPrecedence
+                    let tLine = "\(temporalRank.title);;\(temporalRank.degreeLabel)"
+                    if (t >= 7 && s < 6) || (!matches(tLine, "Dominica(?!.*Trinitatis)|Feria|Sabbato|In Octava") && t >= 6 && s < 2.1) {
+                        break
+                    }
+                }
+                if ind != 2, !keepSimplex, rank.numericPrecedence < 2 { continue }
+            } else if ind == 2 {
                 // `horascommon.pl:365`: under 1960 a I. classis temporal office leaves no
                 // saint below it (the Easter and Pentecost octaves: St George, 23 April).
                 if let temporalRank, temporalRank.numericPrecedence >= 6, rank.numericPrecedence < 6 { continue }
@@ -432,13 +472,13 @@ public struct Commemorations {
             // Festum Domini would commemorate another, or for 28 June on a Sunday.
             // The first two are `$version =~ /1960/`, not the Order's "… - 1962" (St Hyginus
             // under the Holy Family, 11 January 2026); the third is `/196/`.
-            let roman1960 = context.rite != .dominicanus
+            let roman1960 = context.rite != .dominicanus && !divinoAfflatu
             let winnerRule = resolver.resolve(path: winnerPath, section: "Rule")
             if roman1960, isSunday, winnerRule.range(of: "No Sunday commemoratio", options: .caseInsensitive) != nil { return [] }
             if let first = results.first {
                 let firstRule = resolver.sectionExists(path: first.path, section: "Rule") ? resolver.resolve(path: first.path, section: "Rule") : ""
                 if roman1960, matches(winnerRule, "Festum Domini"), matches(firstRule, "Festum Domini") { return [] }
-                if isSunday, first.path.range(of: "06-28r?$", options: .regularExpression) != nil { return [] }
+                if isSunday, !divinoAfflatu, first.path.range(of: "06-28r?$", options: .regularExpression) != nil { return [] }
             }
         }
         return results
@@ -575,7 +615,9 @@ public struct Commemorations {
         else { return nil }
         let resolver = SectionResolver(corpus: corpus, context: context)
         guard let first = runnersUp(day: day, month: month, year: year, winnerPath: winner.winningPath, ind: 2).first else { return nil }
-        guard first.path.hasPrefix("Sancti") else { return first }
+        // `climit1960` is 1960's; before 1955 `$commemoratio` is the first office
+        // commemorated (St Lucy's *Doxology=Nat* on Advent's third Sunday, 13 December 2026).
+        guard first.path.hasPrefix("Sancti"), context.editio != .e1954 else { return first }
         return Self.climit1960(candidatePath: first.path, candidateRank: first.rank.numericPrecedence, winnerPath: winner.winningPath, resolver: resolver) == 1
             ? first : nil
     }

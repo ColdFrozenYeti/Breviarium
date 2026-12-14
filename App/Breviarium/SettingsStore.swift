@@ -84,6 +84,19 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// The edition of the Roman office (2.0 Beta 1, decided 2026-12-12): *1962* by
+    /// default, or *1954*, the *Divino Afflatu* office; only under *Romanus*
+    /// (`effectiveEditio`).
+    @Published var editio: Editio {
+        didSet {
+            defaults.set(editio.rawValue, forKey: Keys.editio)
+            shareWithWidgets()
+        }
+    }
+
+    /// The edition the office is said in: the chosen one under *Romanus*, else 1962.
+    var effectiveEditio: Editio { editio.effective(for: rite) }
+
     /// The colour theme (1.2): *Nox*, the look since the alpha, by default.
     @Published var theme: ThemeChoice {
         didSet {
@@ -135,6 +148,7 @@ final class SettingsStore: ObservableObject {
         static let psalter = "settings.psalter"
         static let officium = "settings.officium"
         static let rite = "settings.rite"
+        static let editio = "settings.editio"
         static let theme = "settings.theme"
         static let font = "settings.font"
         static let menus = "settings.menus"
@@ -159,6 +173,7 @@ final class SettingsStore: ObservableObject {
         psalter = defaults.string(forKey: Keys.psalter).flatMap(Psalter.init(rawValue:)) ?? .vulgate
         officium = defaults.string(forKey: Keys.officium).flatMap(Officium.init(rawValue:)) ?? .diei
         rite = defaults.string(forKey: Keys.rite).flatMap(Rite.init(rawValue:)) ?? .romanus
+        editio = defaults.string(forKey: Keys.editio).flatMap(Editio.init(rawValue:)) ?? .e1962
         theme = defaults.string(forKey: Keys.theme).flatMap(ThemeChoice.init(rawValue:)) ?? .classicDark
         font = defaults.string(forKey: Keys.font).flatMap(FontChoice.init(rawValue:)) ?? .serif
         menus = defaults.string(forKey: Keys.menus).flatMap(MenuStyle.init(rawValue:)) ?? .standard
@@ -175,10 +190,10 @@ final class SettingsStore: ObservableObject {
         shareWithWidgets()
     }
 
-    /// Copies the five settings the widgets follow into the App Group (`WidgetSettings`),
+    /// Copies the six settings the widgets follow into the App Group (`WidgetSettings`),
     /// and has every widget redraw when they changed (decided 2026-11-14).
     private func shareWithWidgets() {
-        let shared = WidgetSettings(rite: rite, officium: officium, psalter: psalter, theme: theme, font: font)
+        let shared = WidgetSettings(rite: rite, editio: editio, officium: officium, psalter: psalter, theme: theme, font: font)
         if shared.save() { WidgetCenter.shared.reloadAllTimelines() }
     }
 }

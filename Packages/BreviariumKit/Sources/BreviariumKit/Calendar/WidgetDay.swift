@@ -87,7 +87,8 @@ public struct WidgetOffice: Sendable {
     /// One hour of a day under a rite, office and psalter. The psalter is the widget's
     /// own *Psalterium* option (decided 2026-11-14): the psalmody's antiphons follow it.
     public func day(
-        _ requested: CanonicalHour, day: Int, month: Int, year: Int, rite: Rite = .romanus, officium: Officium = .diei, psalter: Psalter = .vulgate
+        _ requested: CanonicalHour, day: Int, month: Int, year: Int, rite: Rite = .romanus, officium: Officium = .diei, psalter: Psalter = .vulgate,
+        editio: Editio = .e1962
     ) -> WidgetDay? {
         let dateLine = LatinDateLine.format(day: day, month: month, year: year)
         guard rite.usesDivinumOfficium else {
@@ -102,9 +103,9 @@ public struct WidgetOffice: Sendable {
         }
         let hour = officium.availableHour(for: requested)
         let corpus = pack.makeLatinCorpus(psalter: psalter)
-        let sanctoralCalendar = pack.makeSanctoralCalendar(rite: rite)
+        let sanctoralCalendar = pack.makeSanctoralCalendar(rite: rite, editio: editio)
         let context = ConditionalContextBuilder.build(
-            day: day, month: month, year: year, ad: hour.doName, rubrica: rite.doVersion, corpus: corpus, sanctoralCalendar: sanctoralCalendar
+            day: day, month: month, year: year, ad: hour.doName, rubrica: rite.doVersion(editio: editio), corpus: corpus, sanctoralCalendar: sanctoralCalendar
         )
         guard let assembled = HourAssembler(corpus: corpus, context: context, calendar: sanctoralCalendar, englishCorpus: nil)
             .assemble(hour, day: day, month: month, year: year, priest: false, officium: officium),
@@ -124,14 +125,15 @@ public struct WidgetOffice: Sendable {
     /// hour (the Office of the Dead's Lauds from 05:00 to 17:00; Ambrosian Compline all
     /// day) are merged into the first.
     public func timeline(
-        day: Int, month: Int, year: Int, rite: Rite = .romanus, officium: Officium = .diei, psalter: Psalter = .vulgate
+        day: Int, month: Int, year: Int, rite: Rite = .romanus, officium: Officium = .diei, psalter: Psalter = .vulgate,
+        editio: Editio = .e1962
     ) -> [(clockHour: Int, entry: WidgetDay)] {
         var result: [(clockHour: Int, entry: WidgetDay)] = []
         for clockHour in CanonicalHour.timeOfDayBoundaries {
             let requested = CanonicalHour.forTimeOfDay(clockHour: clockHour)
             let shown = rite.usesDivinumOfficium ? officium.availableHour(for: requested) : .completorium
             if result.last?.entry.hour == shown { continue }
-            guard let entry = self.day(requested, day: day, month: month, year: year, rite: rite, officium: officium, psalter: psalter)
+            guard let entry = self.day(requested, day: day, month: month, year: year, rite: rite, officium: officium, psalter: psalter, editio: editio)
             else { continue }
             result.append((clockHour, entry))
         }

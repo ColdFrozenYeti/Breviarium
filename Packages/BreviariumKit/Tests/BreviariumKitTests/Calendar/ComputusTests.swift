@@ -119,3 +119,23 @@ import Testing
     #expect(Computus.addDays(1, day: 28, month: 2, year: 2025) == (1, 3, 2025))     // no leap day
     #expect(Computus.addDays(0, day: 15, month: 6, year: 2025) == (15, 6, 2025))
 }
+
+/// `monthday` without DO's `$modernstyle` (*Divino Afflatu* 1954, `Date.pm:178-233`): the
+/// Sunday before the 1st opens the month when the 1st is a Monday to Wednesday, and
+/// October keeps its III. week. Values from DO's own `monthday` at the pinned commit; the
+/// port matched it on every July-December date 2025-2044, today and tomorrow.
+@Test func monthdayWithoutModernStyle() {
+    func old(_ d: Int, _ m: Int, _ y: Int, tomorrow: Bool = false) -> String? {
+        Computus.monthday(day: d, month: m, year: y, tomorrow: tomorrow, modernStyle: false)
+    }
+    #expect(old(31, 8, 2025) == "091-0")
+    #expect(Computus.monthday(day: 31, month: 8, year: 2025, tomorrow: false) == "085-0")
+    #expect(old(1, 9, 2025) == "091-1")
+    #expect(old(22, 10, 2026) == "103-4")
+    #expect(old(22, 10, 2026, tomorrow: true) == "103-5")
+    #expect(Computus.monthday(day: 22, month: 10, year: 2026, tomorrow: false) == "104-4")
+    #expect(old(29, 10, 2026) == "104-4")
+    #expect(old(6, 10, 2030) == "102-0")
+    #expect(old(16, 11, 2025) == "114-0")
+    #expect(old(23, 11, 2025) == "115-0")
+}

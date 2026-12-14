@@ -49,6 +49,8 @@ final class OfficeDataStore {
     /// Each rite's calendar (Beta 5): the Dominican one has its own kalendarium and no
     /// Scripture transfers (`DataBundle.makeSanctoralCalendar(rite:)`).
     private let sanctoralCalendars: [Rite: SanctoralCalendar]
+    /// The 1954 Roman calendar (2.0 Beta 1): its own transfer tables.
+    private let calendar1954: SanctoralCalendar?
     /// Beta 6: Ambrosian Compline, from its own sources (`BreviariumKit.AmbrosianCompline`).
     private var ambrosianCompline: AmbrosianCompline?
     private var kalendariumCache: [String: [KalendariumEntry]] = [:]
@@ -81,6 +83,7 @@ final class OfficeDataStore {
             latinCorpora = [:]
             englishCorpus = nil
             sanctoralCalendars = [:]
+            calendar1954 = nil
             loadDiagnostic = "resource breviarium-data.json not found in Bundle.main"
             return
         }
@@ -89,6 +92,7 @@ final class OfficeDataStore {
             latinCorpora = [:]
             englishCorpus = nil
             sanctoralCalendars = [:]
+            calendar1954 = nil
             loadDiagnostic = "could not read data at \(url.path)"
             return
         }
@@ -99,12 +103,14 @@ final class OfficeDataStore {
             latinCorpus = corpora[.vulgate]
             englishCorpus = bundle.makeEnglishCorpus()
             sanctoralCalendars = Dictionary(uniqueKeysWithValues: Rite.allCases.map { ($0, bundle.makeSanctoralCalendar(rite: $0)) })
+            calendar1954 = bundle.makeSanctoralCalendar(rite: .romanus, editio: .e1954)
             ambrosianCompline = bundle.ambrosian.map(AmbrosianCompline.init(data:))
         } catch {
             latinCorpus = nil
             latinCorpora = [:]
             englishCorpus = nil
             sanctoralCalendars = [:]
+            calendar1954 = nil
             loadDiagnostic = "decode failed: \(error)"
         }
     }
@@ -124,17 +130,18 @@ final class OfficeDataStore {
     /// when the bundled data failed to load, or the date can't be resolved to an office.
     func content(
         for canonicalHour: CanonicalHour, day: Int, month: Int, year: Int, priest: Bool, psalter: Psalter = .vulgate, english: Bool = false,
-        officium: Officium = .diei, rite: Rite = .romanus
+        officium: Officium = .diei, rite: Rite = .romanus, editio: Editio = .e1962
     ) -> VespersContent? {
         if rite == .ambrosianus { return ambrosianContent(day: day, month: month, year: year, priest: priest) }
-        guard let latinCorpus = latinCorpora[psalter] ?? latinCorpus, let englishCorpus, let sanctoralCalendar = sanctoralCalendars[rite]
+        let editio = editio.effective(for: rite)
+        guard let latinCorpus = latinCorpora[psalter] ?? latinCorpus, let englishCorpus, let sanctoralCalendar = calendar(rite: rite, editio: editio)
         else { return nil }
 
         // DO evaluates `(sed ad …)` conditionals against the hour (`$hora`), and every
         // rite's own branch against its version string (`Rite.doVersion`).
         let context = ConditionalContextBuilder.build(
             day: day, month: month, year: year,
-            ad: canonicalHour.doName, rubrica: rite.doVersion,
+            ad: canonicalHour.doName, rubrica: rite.doVersion(editio: editio),
             corpus: latinCorpus, sanctoralCalendar: sanctoralCalendar
         )
         // English is assembled only when it's shown: the English lookups roughly double
@@ -168,16 +175,21 @@ final class OfficeDataStore {
     /// under every office. The title block is the day's, as at Prime, where it is read.
     /// Under *Dominicanus* it is the 1960 Roman Martyrology too (decision 4 of
     /// `docs/Beta_5_plan.md`), with the Dominican day's title block.
-    func martyrologyContent(day: Int, month: Int, year: Int, rite: Rite = .romanus) -> VespersContent? {
-        guard let latinCorpus, let romanCalendar = sanctoralCalendars[.romanus], let riteCalendar = sanctoralCalendars[rite] else { return nil }
+    func martyrologyContent(day: Int, month: Int, year: Int, rite: Rite = .romanus, editio: Editio = .e1962) -> VespersContent? {
+        let editio = editio.effective(for: rite)
+        guard let latinCorpus, let romanCalendar = sanctoralCalendars[.romanus], let riteCalendar = calendar(rite: rite, editio: editio) else { return nil }
         let context = ConditionalContextBuilder.build(
             day: day, month: month, year: year, ad: "Prima", rubrica: Rite.romanus.doVersion, corpus: latinCorpus, sanctoralCalendar: romanCalendar
         )
         let riteContext = ConditionalContextBuilder.build(
-            day: day, month: month, year: year, ad: "Prima", rubrica: rite.doVersion, corpus: latinCorpus, sanctoralCalendar: riteCalendar
+            day: day, month: month, year: year, ad: "Prima", rubrica: rite.doVersion(editio: editio), corpus: latinCorpus, sanctoralCalendar: riteCalendar
         )
-        guard let hour = MartyrologyAssembler(corpus: latinCorpus, context: context, calendar: romanCalendar)
-            .assemble(day: day, month: month, year: year),
+        // The Dominican office reads the 1960 Roman Martyrology (Beta 5, decision 4); under
+        // *Editio 1954* it is the 1954 one, DO's plain `Martyrologium` (2.0 Beta 1).
+        let martyrology = editio == .e1954
+            ? MartyrologyAssembler(corpus: latinCorpus, context: riteContext, calendar: riteCalendar)
+            : MartyrologyAssembler(corpus: latinCorpus, context: context, calendar: romanCalendar)
+        guard let hour = martyrology.assemble(day: day, month: month, year: year),
             let liturgicalDay = LiturgicalCalendarEngine(corpus: latinCorpus, context: riteContext, sanctoralCalendar: riteCalendar)
             .day(for: .prima, day: day, month: month, year: year)
         else {
@@ -213,18 +225,24 @@ final class OfficeDataStore {
     /// dots), computed once per month and rite: every row comes from the engine
     /// (`BreviariumKit.Kalendarium`), as the hours' own title does, and its colour from
     /// the same `CalendarColor` the dots had (Ambrosian: `AmbrosianCalendar.color`).
-    func kalendarium(year: Int, month: Int, rite: Rite) -> [KalendariumEntry] {
-        let key = "\(rite.rawValue)|\(year * 100 + month)"
+    func kalendarium(year: Int, month: Int, rite: Rite, editio: Editio = .e1962) -> [KalendariumEntry] {
+        let editio = editio.effective(for: rite)
+        let key = "\(rite.rawValue)|\(editio.rawValue)|\(year * 100 + month)"
         if let cached = kalendariumCache[key] { return cached }
         let entries: [KalendariumEntry]
         if rite.usesDivinumOfficium {
-            guard let latinCorpus, let sanctoralCalendar = sanctoralCalendars[rite] else { return [] }
-            entries = Kalendarium.month(year: year, month: month, rite: rite, corpus: latinCorpus, sanctoralCalendar: sanctoralCalendar)
+            guard let latinCorpus, let sanctoralCalendar = calendar(rite: rite, editio: editio) else { return [] }
+            entries = Kalendarium.month(year: year, month: month, rite: rite, editio: editio, corpus: latinCorpus, sanctoralCalendar: sanctoralCalendar)
         } else {
             guard let calendar = ambrosianCompline?.calendar else { return [] }
             entries = Kalendarium.month(year: year, month: month, ambrosian: calendar)
         }
         kalendariumCache[key] = entries
         return entries
+    }
+
+    /// The rite's calendar, the 1954 one for *Editio 1954* under *Romanus*.
+    private func calendar(rite: Rite, editio: Editio) -> SanctoralCalendar? {
+        rite == .romanus && editio == .e1954 ? calendar1954 : sanctoralCalendars[rite]
     }
 }
