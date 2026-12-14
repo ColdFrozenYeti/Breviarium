@@ -903,6 +903,36 @@ final class Edition1954UITests: BreviariumUITestCase {
         capture(app, "da1954-settings-dominicanus")
         app.terminate()
     }
+    /// Changing *Editio* in Settings redraws the office at once (found on the phone,
+    /// 14 December 2026: the old edition stayed on screen until another setting changed,
+    /// and turning English on brought back the other edition's earlier page). 16 December
+    /// 2026: 1962 keeps the Ember Wednesday, 1954 has St Eusebius, a page count apart.
+    func testEditioChangeRedrawsOffice() {
+        let app = launchApp(date: "2026-12-16", english: true, hour: "Vespera")
+        Thread.sleep(forTimeInterval: 0.4)
+        guard let first = pageCounter(app) else { return XCTFail("no page counter: \(app.staticTexts["pageCounter"].label)") }
+        func choose(_ editio: String) {
+            app.buttons["settingsButton"].tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+            let picker = app.buttons["editioPicker"].exists ? app.buttons["editioPicker"] : app.otherElements["editioPicker"]
+            XCTAssertTrue(picker.waitForExistence(timeout: 5))
+            picker.tap()
+            let option = app.buttons[editio]
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            option.tap()
+            Thread.sleep(forTimeInterval: 0.4)
+            app.buttons["Done"].tap()
+            XCTAssertTrue(app.buttons["Ad Vesperas"].waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        choose("1954")
+        capture(app, "da1954-editio-changed-Vespera")
+        guard let changed = pageCounter(app) else { return XCTFail("no page counter after 1954") }
+        XCTAssertNotEqual(changed.count, first.count, "the office stayed 1962's after choosing 1954")
+        choose("1962")
+        XCTAssertEqual(pageCounter(app)?.count, first.count, "the office stayed 1954's after choosing 1962")
+        app.terminate()
+    }
     func testHoursSnapshots() {
         for hour in ["Matutinum", "Laudes", "Prima", "Tertia", "Sexta", "Nona", "Vespera", "Completorium"] {
             let app = launchApp(date: "2026-09-16", hour: hour, editio: "1954")

@@ -63,10 +63,13 @@ struct VespersView: View {
     /// The day and the hour: either changing starts the reader at the top.
     private var dateKey: String { "\(content.day.year)-\(content.day.month)-\(content.day.day)|\(selection.key)" }
 
-    /// Everything the typeset text depends on.
+    /// Everything the typeset text depends on. A setting left out of it leaves the old
+    /// office on screen when it changes: *Editio* was, until 2.0 Beta 1 was tried on the
+    /// phone (14 December 2026), so 1954 and 1962 stayed until another setting changed.
     private var officeKey: String {
         "\(dateKey)|\(settings.priestPresent)|\(settings.showRubrics)|\(settings.textSize.rawValue)"
             + "|\(settings.psalter.rawValue)|\(settings.showEnglish)|\(settings.officium.rawValue)|\(settings.rite.rawValue)"
+            + "|\(settings.effectiveEditio.rawValue)"
             + "|\(settings.theme.rawValue)|\(settings.font.rawValue)|\(settings.menus == .hidden)"
     }
 
