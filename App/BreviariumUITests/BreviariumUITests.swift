@@ -925,12 +925,20 @@ final class Edition1954UITests: BreviariumUITestCase {
             XCTAssertTrue(app.buttons["Ad Vesperas"].waitForExistence(timeout: 5))
             Thread.sleep(forTimeInterval: 0.6)
         }
+        // The office is assembled again once Settings has closed (`OfficeChoice`).
+        func pageCount(becomes expected: (Int) -> Bool) -> Int? {
+            for _ in 0..<20 {
+                if let count = pageCounter(app)?.count, expected(count) { return count }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+            return pageCounter(app)?.count
+        }
         choose("1954")
+        let changed = pageCount { $0 != first.count }
         capture(app, "da1954-editio-changed-Vespera")
-        guard let changed = pageCounter(app) else { return XCTFail("no page counter after 1954") }
-        XCTAssertNotEqual(changed.count, first.count, "the office stayed 1962's after choosing 1954")
+        XCTAssertNotEqual(changed, first.count, "the office stayed 1962's after choosing 1954")
         choose("1962")
-        XCTAssertEqual(pageCounter(app)?.count, first.count, "the office stayed 1954's after choosing 1962")
+        XCTAssertEqual(pageCount { $0 == first.count }, first.count, "the office stayed 1954's after choosing 1962")
         app.terminate()
     }
     func testHoursSnapshots() {

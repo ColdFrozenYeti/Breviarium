@@ -28,6 +28,9 @@ struct ContentView: View {
     /// independently via the previous/next-day and jump-to-date controls (`VespersView`'s
     /// own doc comment covers why `SimpleDate`, not `Date`, is what those pass back).
     @State private var displayedDate: SimpleDate
+    /// The office's settings as they were when Settings opened, until it has closed
+    /// (`OfficeChoice`); `nil` the rest of the time.
+    @State private var heldChoice: OfficeChoice?
 
     init(dateSource: DateSource = .now, initialSection: String? = nil, initialHour: OfficeHour? = nil) {
         self.dateSource = dateSource
@@ -87,7 +90,9 @@ struct ContentView: View {
     private var page: some View {
         if let content = vespersContent {
             VespersView(
-                content: content, settings: settings, selection: shownHour,
+                content: content, settings: settings, choice: choice,
+                onSettingsShown: { shown in heldChoice = shown ? OfficeChoice(settings) : nil },
+                selection: shownHour,
                 onSelectHour: { selection = $0 },
                 kalendarium: { year, month in dataStore.kalendarium(year: year, month: month, rite: settings.rite, editio: settings.editio) },
                 today: today,
@@ -116,18 +121,20 @@ struct ContentView: View {
         CanonicalHour.forTimeOfDay(clockHour: calendar.component(.hour, from: date))
     }
 
-    private var shownHour: OfficeHour { selection.shown(in: settings.officium, rite: settings.rite) }
+    private var choice: OfficeChoice { heldChoice ?? OfficeChoice(settings) }
+
+    private var shownHour: OfficeHour { selection.shown(in: choice.officium, rite: choice.rite) }
 
     private var vespersContent: VespersContent? {
         switch shownHour {
         case .hour(let hour):
             dataStore.content(
-                for: hour, day: displayedDate.day, month: displayedDate.month, year: displayedDate.year, priest: settings.priestPresent,
-                psalter: settings.psalter, english: settings.showEnglish, officium: settings.officium, rite: settings.rite,
-                editio: settings.editio
+                for: hour, day: displayedDate.day, month: displayedDate.month, year: displayedDate.year, priest: choice.priest,
+                psalter: choice.psalter, english: choice.english, officium: choice.officium, rite: choice.rite,
+                editio: choice.editio
             )
         case .martyrologium:
-            dataStore.martyrologyContent(day: displayedDate.day, month: displayedDate.month, year: displayedDate.year, rite: settings.rite, editio: settings.editio)
+            dataStore.martyrologyContent(day: displayedDate.day, month: displayedDate.month, year: displayedDate.year, rite: choice.rite, editio: choice.editio)
         }
     }
 }
