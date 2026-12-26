@@ -286,7 +286,10 @@ extension HourAssembler {
                 ? macroContext.weekName.range(of: "Epi|Pent", options: .regularExpression) != nil
                     && (macroContext.weekName.hasPrefix("Pent01") || suffragiumSaid(winner: winner, macroContext: macroContext))
                 : macroContext.weekName.hasPrefix("Pent01")
-            if quicumque, dayOfWeek == 0, !Self.matches(rule, "Non dicitur Quicumque") {
+            // Only the Sunday's own office has it (`Divino Afflatu`, Titulus VIII, n. 2), not a votive
+            // Commune; DO keeps it on Trinity Sunday.
+            let ownOffice = !Officium.isVotiveCommune(office) || (Self.votivesAsDO && macroContext.weekName.hasPrefix("Pent01"))
+            if quicumque, dayOfWeek == 0, ownOffice, !Self.matches(rule, "Non dicitur Quicumque") {
                 psalms.append("234")
             }
         }

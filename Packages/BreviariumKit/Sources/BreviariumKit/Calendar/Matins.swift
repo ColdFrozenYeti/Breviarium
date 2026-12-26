@@ -54,6 +54,8 @@ extension HourAssembler {
         /// `$commemoentries[1]`, the second commemorated office (1954: the legend read
         /// when the first is a day within an octave, `specmatins.pl:1182-1188`).
         var commemoratio2: String? = nil
+        /// `$comrank` where it isn't `commemoratio`'s own rank (a votive Commune as DO has it).
+        var comrank: Double? = nil
 
         var office: String { winner.winningPath }
         var paschal: Bool { weekName.range(of: "Pasc", options: .caseInsensitive) != nil }
@@ -114,9 +116,24 @@ extension HourAssembler {
                 scriptura = path
             }
         }
-        let commemorated = context.rite == .dominicanus || context.editio == .e1954
-            ? Commemorations(corpus: corpus, context: context, calendar: calendar).laudsCommemorations(day: day, month: month, year: year).map(\.path)
+        let commemorations = Commemorations(corpus: corpus, context: context, calendar: calendar)
+        var commemorated = context.rite == .dominicanus || context.editio == .e1954
+            ? commemorations.laudsCommemorations(day: day, month: month, year: year).map(\.path)
             : []
+        var comrank: Double?
+        if Officium.isVotiveCommune(office), context.editio == .e1954 {
+            if Self.votivesAsDO {
+                // `horascommon.pl:1796-1807`: the day's own office comes first, after a feria or
+                // Sunday already commemorated, and `$comrank` stays the runner-up's.
+                let runnerUp = commemorated.first.map { resolver.resolveRank(path: $0).components(separatedBy: ";;") } ?? []
+                comrank = runnerUp.count > 2 ? Double(runnerUp[2].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 : 0
+                // `$commemoentries[1]` never opens: DO adds ".txt" to a name that has it (`:1184`).
+                if commemorated.first?.hasPrefix("Tempora") != true { commemorated = [macroContext.dayWinnerPath] }
+                commemorated = Array(commemorated.prefix(1))
+            } else {
+                commemorated = commemorations.votivesNinthLesson(day: day, month: month, year: year, votivePath: office).map { [$0] } ?? []
+            }
+        }
         let commemoratio = commemorated.first
         let reference = winner.winningRank.communeReference
         let commune = reference.isEmpty ? nil : Self.paschalCommuneFallbackPath(reference, weekName: macroContext.weekName, resolver: resolver)
@@ -142,7 +159,8 @@ extension HourAssembler {
             }(),
             commemoratio: commemoratio,
             commemoratioRank: commemoratio.map { resolver.resolveRank(path: $0) } ?? "",
-            commemoratio2: commemorated.count > 1 ? commemorated[1] : nil
+            commemoratio2: commemorated.count > 1 ? commemorated[1] : nil,
+            comrank: comrank
         )
     }
 
@@ -1177,7 +1195,11 @@ extension HourAssembler {
         // single transfer the 1960 tables hold (`01-12=Epi1-0a` under letter `f`): the
         // transferred book's lessons from the first, or, when the day's own Scripture
         // already begins a book, its incipit in the third place (12 January 2030).
-        if nocturn == 1, num <= 3, !has(office, "C12"), var file = matins.scriptureTransfer,
+        // A votive Commune, as a I class feast, reads its own lessons; DO puts the transferred
+        // book over them.
+        let isVotive = Officium.isVotiveCommune(office)
+        let takesTransfer = nocturn == 1 && num <= 3 && !has(office, "C12") && (!isVotive || Self.votivesAsDO)
+        if takesTransfer, var file = matins.scriptureTransfer,
             file.range(of: "~B$", options: .regularExpression) == nil || !matins.initia
         {
             let replace = file.hasSuffix("~R")
@@ -1211,9 +1233,9 @@ extension HourAssembler {
         // day whose own Scripture begins a book puts the transferred incipit first and the
         // day's own lessons after it (Micheas, then Nahum, 23 November 2026). The Office of
         // the Dead has lessons of its own, so Job's follow the incipit there (`%winit = %w`).
-        if context.editio == .e1954, nocturn == 1, num <= 3, !has(office, "C12"), var file = matins.scriptureTransfer,
+        if context.editio == .e1954, takesTransfer, var file = matins.scriptureTransfer,
             file.hasSuffix("~B"), matins.initia,
-            let scriptura = has(office, "C9$") ? office : matins.scriptura ?? (office.hasPrefix("Tempora") ? office : nil)
+            let scriptura = isVotive || has(office, "C9$") ? office : matins.scriptura ?? (office.hasPrefix("Tempora") ? office : nil)
         {
             // `%winit = %w` when the winner has lessons of its own (`:1692-1696`): a feria
             // reads its month's week through the merge (Friday 1 December 2028).
@@ -1375,7 +1397,7 @@ extension HourAssembler {
         let commemoratio = matins.commemoratio
         let commemoratioRank = matins.commemoratioRank
         let rankFields = commemoratioRank.components(separatedBy: ";;")
-        let comrank = rankFields.count > 2 ? Double(rankFields[2].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 : 0
+        let comrank = matins.comrank ?? (rankFields.count > 2 ? Double(rankFields[2].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 : 0)
         // DO reads `$commemoratio{Lectio1}` in Latin for every column.
         let latin = SectionResolver(corpus: corpus, context: resolver.context)
         var homilyflag = commemoratio.map { latin.sectionExists(path: $0, section: "Lectio1") && has(latin.resolve(path: $0, section: "Lectio1"), gospel) } == true ? 1 : 0
@@ -1468,9 +1490,10 @@ extension HourAssembler {
                 .map { Self.processingInlineAlleluias(String($0), paschal: matins.paschal) }.joined(separator: "\n"))
         }
         // `replaceNdot` (`:1371`): the saint's name for "N.", the winner's, else the
-        // commemorated office's (St Valentine's sermon on 14 February 2026).
+        // commemorated office's (St Valentine's sermon on 14 February 2026). A votive Commune
+        // keeps *N.*, as the book prints it.
         func named(_ text: String, _ resolver: SectionResolver) -> String {
-            guard text.contains("N.") else { return text }
+            guard text.contains("N."), !Officium.isVotiveCommune(matins.office) else { return text }
             let office = resolver.sectionExists(path: matins.office, section: "Name") ? matins.office : (matins.commemoratio ?? matins.office)
             return substituteName(in: text, office: office, resolver: resolver)
         }
@@ -1571,8 +1594,9 @@ extension HourAssembler {
         // `horascommon.pl:1748-1755`: a Commune with a `Responsory7c` reads it for its
         // seventh when its `Responsory7` is the one the Scripture opens with (the Paschal
         // Common of a Martyr, St Justin, 14 April 2026). DO swaps it in `%commune`, the
-        // Latin column's hash only, so the English keeps the first.
-        if number == 7, !resolver.isEnglish, let commune = matins.commune, let first = found,
+        // Latin column's hash only, so the English keeps the first. A votive Commune (2.1) has
+        // its own first nocturn, not the Scripture's, so nothing is said twice.
+        if number == 7, !Officium.isVotiveCommune(matins.office), !resolver.isEnglish, let commune = matins.commune, let first = found,
             first == find(commune, name), let alternative = find(commune, "Responsory7c")
         {
             func opening(_ text: String?) -> String {

@@ -26,6 +26,8 @@ public struct MacroContext: Sendable {
     /// The season's own week when `weekName` has been neutralised for a votive office
     /// (Beta 4): the Incipit's *Allelúia* or *Laus tibi* still follows the season.
     public var seasonWeekName: String = ""
+    /// The day's own office, which a votive one replaces.
+    public var dayWinnerPath: String = ""
     public var officeDay: Int = 0
     public var officeMonth: Int = 0
     /// The calendar date asked for, whatever office wins.

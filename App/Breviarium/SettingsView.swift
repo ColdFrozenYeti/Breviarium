@@ -169,7 +169,7 @@ struct OfficiumView: View {
     /// The offices under a rite. *Ambrosianus* names only the one that exists
     /// (`CLAUDE.md`, decided 2026-10-01): Compline, under the day's office.
     static func offices(of rite: Rite) -> [Officium] {
-        rite == .ambrosianus ? [.diei] : Officium.allCases
+        rite == .ambrosianus ? [.diei] : Officium.ordinary
     }
 
     static func label(for officium: Officium, rite: Rite = .romanus) -> String {
@@ -178,6 +178,8 @@ struct OfficiumView: View {
         case .diei: "Officium diei"
         case .parvumBMV: "Officium parvum B.M.V."
         case .defunctorum: "Officium defunctorum"
+        // Listed with 2.1's *Officium votivum* page.
+        default: "Officium votivum"
         }
     }
 

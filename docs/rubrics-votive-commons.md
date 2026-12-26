@@ -58,7 +58,7 @@ resolver already follows this.
 - **The Apostles and Evangelists have no collect.** `C1`'s `[Oratio]` is the rubric *Oratio
   propria.*, as each Apostle's feast has its own. DO prints the rubric and no prayer. Every
   Apostle and Evangelist is in the Universal Calendar, so the app already has their offices.
-  It is the plan's **open question**.
+  They are left out of the app's list (decided 26 December 2026); the fixtures have them.
 - **The Dedication's collect** opens with the rubric *In Anniversario Dedicationis Ecclesiæ*.
   `[Oratio in 2 loco]` holds the other form.
 - **English.** The Roman commons have it, except parts of `C5c`. Several Dominican commons
@@ -110,17 +110,38 @@ DO doesn't treat the chosen office as the first class feast it is.
 
 - **Commemorations.** It commemorates the day at Lauds and Vespers whatever its rank. In
   2026, `C2` has a commemoration at Lauds on 329 days under 1962 (at most three) and on 342
-  under 1954 (at most four). On 8 July it is Saint Elizabeth, III class.
-  - **1960**, n. 111 a: on I class days "no commemoration is admitted except a privileged
-    one". Privileged (n. 108) are a Sunday, a I class day, the days in the octave of
-    Christmas, the September Ember days, and the ferias of Advent, Lent and Passiontide.
-  - **1954**, title IX, n. 4 (`Help/Rubrics/R09.txt`): at first Vespers and Lauds of a place's
-    solemn principal feast there is no commemoration of a simple feast, a vigil (but
-    Epiphany's), a day within an octave or an octave day. Always commemorated are the
-    Sundays of Advent and from Septuagesima to the octave of Easter, and the ferias of
-    Advent, Lent, the Ember days and the Rogation days. Second Vespers commemorate a
-    following double, semidouble or Sunday.
-  - **The app follows the rubrics** (decided 26 December 2026).
+  under 1954 (at most four). On 8 July it is Saint Elizabeth, III class. **The app follows
+  the rubrics** (decided 26 December 2026):
+  - **1960 and the Dominican rite**, n. 111 a: on I class days "no commemoration is admitted
+    except a privileged one", and one at most. Privileged (n. 108) are a Sunday, a I class
+    day, the days in the octave of Christmas, the September Ember days (at Lauds), and the
+    ferias of Advent, Lent and Passiontide. A feast of the Lord that takes a II class
+    Sunday's place (n. 16) has its rights. The Dedication, a feast of the Lord, excludes a
+    Sunday, and Our Lady's common excludes another office of hers (n. 112). Of two, the
+    season's is kept (nn. 113-114).
+  - **1954**, *Divino Afflatu*'s Titulus VII (`Help/Rubrics/N7.txt`), nn. 1 and 5, for a
+    double of the I class: any Sunday, a privileged octave, the vigil of the Epiphany and the
+    greater ferias; the doubles and semidoubles at Lauds only; at Vespers the office that
+    follows, unless it is a simple or a day within a common octave. The office that follows
+    is said first, then in n. 5's order. It takes the place of title IX, n. 4 of the older
+    rubrics (`R09.txt`).
+  - The Office of the Dead is never commemorated. On 24 December the vigil is commemorated,
+    not the Advent feria.
+- **The doxology and Prime's versicle, 1954** (Titulus VIII, n. 1, `N8.txt`). They are those
+  of the first commemorated office that has one, else the season's. DO takes the day's own
+  office, commemorated or not.
+- **The Athanasian Creed.** It belongs to the Sunday's own office (`N8.txt`, n. 2). DO adds it
+  to a votive on Trinity Sunday; the app doesn't.
+- **The ninth lesson, 1954** (`R09.txt`, nn. 9-10; `R26.txt`, n. 3). It is the homily of a
+  commemorated Sunday, feria or vigil, else the life of the worthiest saint commemorated,
+  never a day within an octave. DO reads it from the day's office, commemorated or not.
+- **Transferred Scripture.** When a book's beginning is moved to the day, DO reads it in the
+  first nocturn over the common's own lessons. The app keeps the common's, as on a feast of
+  the I class.
+- **The name in the lessons.** DO prints the name of the *day's* saint in the common's
+  sermon ("Triumphális beáti Mártyris Claræ dies"). The app prints *N.*
+- **The Triduum.** No votive is said then, and DO's pages keep the commons' alleluias. The
+  comparison leaves those three days out.
 - **The 1954 rank.** DO gives the commons *Duplex majus*. A patron's or titular feast is a
   double of the I class, as DO already has the Dedication.
 - **The 1954 suffrage.** In 2026 DO says it at Lauds of `C2` on 75 days, because it looks
@@ -139,8 +160,11 @@ occurrence. The commons use the same path, with these differences:
   doesn't leave out the commons, so Eastertide adds its alleluias;
 - `votiveRank` for a common, by edition;
 - the day as a commemoration, which the Little Office and the Office of the Dead never show;
-- nine lessons; and section 4's points as the rubrics have them: the day's commemorations
-  limited, and under 1954 the rank of a double of the I class and no suffrage.
+- nine lessons; and section 4's points as the rubrics have them.
+
+Section 4's choices are in `Calendar/VotiveCommemorations.swift` and beside the rules they
+change in `HourAssembler` and `Matins`. `HourAssembler.votivesAsDO`, for the tests only,
+turns them back to DO's.
 
 ## 6. How it's checked
 
@@ -148,3 +172,7 @@ occurrence. The commons use the same path, with these differences:
 `scripts/votives/dates.txt`, and `C2` on every day of 2026. The dates were chosen so that
 every row DO prints for `C2` at Matins (as DO stands, 1962 only), Lauds and Vespers over
 2026, commemorations apart, is met at least once. Sizes are in `data/SOURCE.md`.
+
+`votiveCommonsAudit` and `votiveCommonsBeaAudit` compare every one of those pages with the
+engine, all but the commemorations and the suffrage, with `votivesAsDO` on.
+`VotiveCommemorationTests` checks section 4's rules against the rubrics on named days.
