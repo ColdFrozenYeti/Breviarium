@@ -219,7 +219,7 @@ jobs:
           - group: launch-matins-widgets
             classes: LaunchAndNavigationUITests MatinsUITests WidgetGalleryUITests
           - group: theme-votive-ambrosian
-            classes: ThemeUITests VotiveOfficesUITests AmbrosianUITests Edition1954UITests
+            classes: ThemeUITests VotiveOfficesUITests AmbrosianUITests Edition1954UITests HymniAntiquiUITests
           - group: ipad
             ipad_classes: IPadUITests WidgetGalleryUITests NotificationsUITests
           - group: font-gallery-duo

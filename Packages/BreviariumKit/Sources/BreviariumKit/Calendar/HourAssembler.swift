@@ -78,6 +78,13 @@ public struct HourAssembler {
                 assembleUnmarked(hour, day: day, month: month, year: year, priest: priest, officium: officium)
             }
             marked = assembled.map { DominicanEnglish.apply(to: InlineRubrics.marking($0), alterations: englishCorpus == nil ? nil : alterations) }
+        } else if context.readsOldHymns, englishCorpus != nil {
+            // *Hymni antiqui* (2.1): the revised hymn's English beside the older Latin.
+            let hymns = OldHymnTexts()
+            let assembled = SectionResolver.$oldHymns.withValue(hymns) {
+                assembleUnmarked(hour, day: day, month: month, year: year, priest: priest, officium: officium)
+            }
+            marked = assembled.map { InlineRubrics.marking(OldHymnEnglish.apply(to: $0, hymns: hymns)) }
         } else {
             marked = assembleUnmarked(hour, day: day, month: month, year: year, priest: priest, officium: officium).map(InlineRubrics.marking)
         }
@@ -979,7 +986,14 @@ public struct HourAssembler {
     func withDoxology(
         _ hymn: String, office: String, rule: String, commemoratioRule: String = "", macroContext: MacroContext, resolver: SectionResolver
     ) -> String {
-        guard context.editio == .e1954, hymn.contains("*") else { return hymn }
+        guard context.editio == .e1954, hymn.contains("*") else {
+            // *Hymni antiqui* under 1962, where DO leaves Epiphany's *O sola magnárum* the
+            // revised doxology and gives Vespers the older one (`docs/hymni-antiqui.md` §3).
+            guard context.hymniAntiqui, context.rite == .romanus, SectionResolver.correctsDOErrors, macroContext.hour == .laudes,
+                resolver.resolve(path: "Sancti/01-06", section: "Hymnus Laudes") == hymn, let star = hymn.firstIndex(of: "*")
+            else { return hymn }
+            return String(hymn[..<star]) + resolver.resolve(path: "Psalterium/Doxologies", section: "EpiT")
+        }
         var dox = ""
         var named = false
         // DO reads tomorrow's office while `$dayofweek` is tomorrow's and caches it, so at
@@ -1042,6 +1056,8 @@ public struct HourAssembler {
             }
             if !dname.isEmpty {
                 named = true
+                // `hymni.pl:154`: with the older hymns, the older doxology where there is one.
+                if context.readsOldHymns, resolver.sectionExists(path: "Psalterium/Doxologies", section: dname + "T") { dname += "T" }
                 if resolver.sectionExists(path: "Psalterium/Doxologies", section: dname) {
                     dox = resolver.resolve(path: "Psalterium/Doxologies", section: dname)
                 }

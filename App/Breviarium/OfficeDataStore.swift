@@ -130,16 +130,16 @@ final class OfficeDataStore {
     /// when the bundled data failed to load, or the date can't be resolved to an office.
     func content(
         for canonicalHour: CanonicalHour, day: Int, month: Int, year: Int, priest: Bool, psalter: Psalter = .vulgate, english: Bool = false,
-        officium: Officium = .diei, rite: Rite = .romanus, editio: Editio = .e1962
+        officium: Officium = .diei, rite: Rite = .romanus, editio: Editio = .e1962, hymniAntiqui: Bool = false
     ) -> VespersContent? {
         // The screen asks again whenever any setting changes (a theme, a font), and
         // assembling 1954 Matins with English takes a noticeable moment: the last hour
         // assembled is kept until something it depends on changes.
-        let key = "\(canonicalHour.rawValue)|\(year)-\(month)-\(day)|\(priest)|\(psalter.rawValue)|\(english)|\(officium.rawValue)|\(rite.rawValue)|\(editio.effective(for: rite).rawValue)"
+        let key = "\(canonicalHour.rawValue)|\(year)-\(month)-\(day)|\(priest)|\(psalter.rawValue)|\(english)|\(officium.rawValue)|\(rite.rawValue)|\(editio.effective(for: rite).rawValue)|\(hymniAntiqui)"
         if let lastContent, lastContent.key == key { return lastContent.content }
         let content = assembledContent(
             for: canonicalHour, day: day, month: month, year: year, priest: priest, psalter: psalter, english: english,
-            officium: officium, rite: rite, editio: editio
+            officium: officium, rite: rite, editio: editio, hymniAntiqui: hymniAntiqui
         )
         lastContent = (key, content)
         return content
@@ -149,7 +149,7 @@ final class OfficeDataStore {
 
     private func assembledContent(
         for canonicalHour: CanonicalHour, day: Int, month: Int, year: Int, priest: Bool, psalter: Psalter, english: Bool,
-        officium: Officium, rite: Rite, editio: Editio
+        officium: Officium, rite: Rite, editio: Editio, hymniAntiqui: Bool
     ) -> VespersContent? {
         if rite == .ambrosianus { return ambrosianContent(day: day, month: month, year: year, priest: priest) }
         let editio = editio.effective(for: rite)
@@ -158,11 +158,12 @@ final class OfficeDataStore {
 
         // DO evaluates `(sed ad …)` conditionals against the hour (`$hora`), and every
         // rite's own branch against its version string (`Rite.doVersion`).
-        let context = ConditionalContextBuilder.build(
+        var context = ConditionalContextBuilder.build(
             day: day, month: month, year: year,
             ad: canonicalHour.doName, rubrica: rite.doVersion(editio: editio),
             corpus: latinCorpus, sanctoralCalendar: sanctoralCalendar
         )
+        context.hymniAntiqui = hymniAntiqui
         // English is assembled only when it's shown: the English lookups roughly double
         // the assembly's work.
         let assembler = HourAssembler(

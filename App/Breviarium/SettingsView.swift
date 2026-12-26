@@ -45,6 +45,11 @@ struct SettingsView: View {
                 // What the office says: one block since 1.2.1 (the user, 11 October 2026).
                 Section {
                     Toggle("Sacerdos vel diaconus adest", isOn: $settings.priestPresent)
+                    // 2.1: the hymns from before Urban VIII's revision of 1632. The Dominican
+                    // office always has them, and Ambrosian Compline has its own.
+                    Toggle("Hymni antiqui", isOn: $settings.hymniAntiqui)
+                        .accessibilityIdentifier("hymniAntiquiToggle")
+                        .disabled(settings.rite != .romanus)
                     Toggle("Rubricæ", isOn: $settings.showRubrics)
                     Toggle("English translation", isOn: $settings.showEnglish)
                         .accessibilityIdentifier("englishToggle")

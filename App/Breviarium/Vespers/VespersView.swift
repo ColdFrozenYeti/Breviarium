@@ -73,7 +73,7 @@ struct VespersView: View {
     private var officeKey: String {
         "\(dateKey)|\(choice.priest)|\(settings.showRubrics)|\(settings.textSize.rawValue)"
             + "|\(choice.psalter.rawValue)|\(choice.english)|\(choice.officium.rawValue)|\(choice.rite.rawValue)"
-            + "|\(choice.editio.rawValue)"
+            + "|\(choice.editio.rawValue)|\(choice.hymniAntiqui)"
             + "|\(settings.theme.rawValue)|\(settings.font.rawValue)|\(settings.menus == .hidden)"
     }
 
