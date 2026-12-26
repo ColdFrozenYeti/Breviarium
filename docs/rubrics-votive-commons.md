@@ -140,6 +140,9 @@ DO doesn't treat the chosen office as the first class feast it is.
   the I class.
 - **The name in the lessons.** DO prints the name of the *day's* saint in the common's
   sermon ("Triumphális beáti Mártyris Claræ dies"). The app prints *N.*
+- **The third nocturn's blessing.** DO gives *Cuius festum cólimus* only to an office in
+  `Sancti/`. The app gives it to the commons of the saints and of Our Lady too, since they are
+  said as a feast. The Dedication keeps the general one.
 - **The Triduum.** No votive is said then, and DO's pages keep the commons' alleluias. The
   comparison leaves those three days out.
 - **The 1954 rank.** DO gives the commons *Duplex majus*. A patron's or titular feast is a
@@ -147,6 +150,15 @@ DO doesn't treat the chosen office as the first class feast it is.
 - **The 1954 suffrage.** In 2026 DO says it at Lauds of `C2` on 75 days, because it looks
   for a saint's feast in `Sancti/` and the winner is in `Commune/` (`specials.pl:697-745`).
   A double has none.
+
+DO's data also has errors in the Dominican commons:
+
+- **Our Lady, Matins in Eastertide.** DO reads the psalms of the Cistercian Matins (84, 86,
+  95) and doesn't change them into the Order's (95, 96, 97), as it does in the rest of the
+  year. The app says the Order's all year, and the comparison leaves those pages out.
+- **Holy women, first Vespers in Eastertide** (`C6`). The Paschal text DO looks for has no
+  such line, so DO prints no antiphon but *allelúia*. The app keeps *Veniénte sponso*.
+- **Two full stops** after three first Vespers antiphons (`C6`, `C7`, `C7a`). The app prints one.
 
 ## 5. What it means for the engine
 

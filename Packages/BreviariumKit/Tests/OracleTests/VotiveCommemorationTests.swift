@@ -237,6 +237,19 @@ private func page(
             }
         }
     }
+
+    /// A common of the saints is said as a feast: *Cuius festum cólimus* in the third nocturn.
+    /// The Dedication, a feast of the Lord, has the general blessing.
+    @Test func thirdNocturnBlessing() throws {
+        for (officium, blessing) in [
+            (Officium.martyrPontifex, "Cuius festum cólimus, ipse intercédat"), (.martyresPontifices, "Quorum festum cólimus, ipsi intercédant"),
+            (.virgoMartyr, "Cuius festum cólimus, ipsa intercédat"), (.beataMaria, "Cuius festum cólimus, ipsa Virgo vírginum"),
+            (.dedicatio, "Divínum auxílium máneat"),
+        ] {
+            guard let matins = try page(officium, .matutinum, "2026-07-08") else { return }
+            #expect(matins.sections.contains { $0.text.contains(blessing) }, "\(officium)")
+        }
+    }
 }
 
 /// Debugging aid: `BREVIARIUM_LIST_VOTIVE=1954` lists a year's commemorations.
