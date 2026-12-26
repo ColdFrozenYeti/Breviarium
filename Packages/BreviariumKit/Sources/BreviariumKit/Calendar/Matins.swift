@@ -363,7 +363,7 @@ extension HourAssembler {
         {
             let first = bothTexts(path: vespers.path, section: vespers.section, resolver: resolver, englishResolver: englishResolver)
             func merged(_ vespersHymn: String, _ matinsHymn: String) -> String {
-                let own = matinsHymn.replacingOccurrences(of: #"^(?:\{:.*?:\})?v\. "#, with: "", options: .regularExpression)
+                let own = matinsHymn.replacingOccurrences(of: Self.joinedHymnMarker, with: "", options: .regularExpression)
                 guard let last = vespersHymn.range(of: "_", options: .backwards) else { return vespersHymn }
                 return String(vespersHymn[..<last.lowerBound]) + "_\n" + own
             }

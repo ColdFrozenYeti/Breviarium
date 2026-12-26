@@ -4325,6 +4325,10 @@ public struct HourAssembler {
         weekName.hasPrefix("Quad6") && dayOfWeek > 3 && !isFirstVespers
     }
 
+    /// The marker taken off a hymn joined after another (1954, 18 May). DO misses it behind a
+    /// tune name (`{:H-Quemterra:}v. `) and prints a stray *v.*, kept only for the audit.
+    static var joinedHymnMarker: String { SectionResolver.correctsDOErrors ? #"^(?:\{:.*?:\})?v\. "# : #"^v\. "# }
+
     /// Splits a raw resolved `[Hymnus Vespera]` body into its own stanzas, cleaning two
     /// conventions confirmed real (16 September 2026's own hymn, `Commune/C3.txt`) but
     /// not referenced anywhere in DO's own Perl (an exhaustive search of

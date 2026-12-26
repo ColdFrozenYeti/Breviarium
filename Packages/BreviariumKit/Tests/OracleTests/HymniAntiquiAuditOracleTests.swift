@@ -49,7 +49,9 @@ private func appHymn(_ hour: Hour?) -> (latin: String, english: String, noted: B
         default: break
         }
     }
-    return (letters(latin), letters(english), noted, paired)
+    // The marker DO leaves in a joined hymn, there with the corrections off (`joinedHymnMarker`).
+    func plain(_ text: String) -> String { letters(text.replacingOccurrences(of: #"(\{:[^}]*:\})?\bv\. "#, with: "", options: .regularExpression)) }
+    return (plain(latin), plain(english), noted, paired)
 }
 
 private struct HymnAudit {
