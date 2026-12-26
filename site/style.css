@@ -81,3 +81,17 @@ footer {
   color: var(--chrome);
 }
 footer a { color: var(--chrome); }
+
+/* The call for Android testers (android/). */
+.button {
+  display: table;
+  margin: 1.75rem auto;
+  padding: 0.65rem 2.25rem;
+  background: var(--rubric);
+  color: var(--ground);
+  border-radius: 999px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.note { font-size: 1rem; color: var(--chrome); }
