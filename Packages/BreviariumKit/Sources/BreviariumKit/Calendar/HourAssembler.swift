@@ -208,7 +208,8 @@ public struct HourAssembler {
         // (`$dayname[0]` `Pasc0`, traced 11 April 2026) at the first Vespers of Low Sunday,
         // "Vigilia Paschalis", so the Little Office's Magnificat is *Beáta Mater*. At
         // Compline it reads Low Sunday's (`Pasc1`): the Little Office's *Regína cæli*.
-        let keepsEasterSaturday = context.rite == .dominicanus && hour == .vesperae
+        // (A Commune has Low Sunday's, its Paschal texts.)
+        let keepsEasterSaturday = context.rite == .dominicanus && hour == .vesperae && officium.communeCode == nil
             && TemporalCycle.weekName(day: day, month: month, year: year).hasPrefix("Pasc0")
             && Computus.dayOfWeek(day: day, month: month, year: year) == 6
         if result.isFirstVespersOfTomorrow {
@@ -258,6 +259,9 @@ public struct HourAssembler {
                 officeTitle: winner.winningRank.title,
                 rule: SectionResolver(corpus: corpus, context: contentContext).resolve(path: winner.winningPath, section: "Rule")
             )
+            // `$dayname[1]` is the votive's title (`horascommon.pl:1858`), so the Order's Marian
+            // blessings (`officio C11`) don't follow the feast the votive replaces.
+            if officium.communeCode != nil { contentContext.officio = winner.winningRank.title }
         }
         var winningRule = SectionResolver(corpus: corpus, context: contentContext).resolve(path: winner.winningPath, section: "Rule")
         // Nine lessons for every Commune, as DO means to give it (`horascommon.pl:1829-1841`;
@@ -4081,6 +4085,8 @@ public struct HourAssembler {
         if let found = location {
             let lines = rawBoth(path: found.path, section: found.section, resolver: resolver, englishResolver: nil).latin
                 .split(separator: "\n", omittingEmptySubsequences: false)
+                // Perl's `split` drops the blank lines at the end (`CommuneOP/C7`'s, a widow's).
+                .reversed().drop { $0.trimmingCharacters(in: .whitespaces).isEmpty }
             fourLineRepeat = lines.count == 4
         }
         location = location ?? find("Responsory Vespera") ?? find("Responsory Breve Sexta") ?? find("Responsory Sexta")

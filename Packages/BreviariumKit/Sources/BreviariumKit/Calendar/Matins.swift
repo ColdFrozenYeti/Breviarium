@@ -127,9 +127,12 @@ extension HourAssembler {
                 // Sunday already commemorated, and `$comrank` stays the runner-up's.
                 let runnerUp = commemorated.first.map { resolver.resolveRank(path: $0).components(separatedBy: ";;") } ?? []
                 comrank = runnerUp.count > 2 ? Double(runnerUp[2].trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 : 0
-                // `$commemoentries[1]` never opens: DO adds ".txt" to a name that has it (`:1184`).
-                if commemorated.first?.hasPrefix("Tempora") != true { commemorated = [macroContext.dayWinnerPath] }
-                commemorated = Array(commemorated.prefix(1))
+                // The second entry opens only where its name has no ".txt" already (`:1184` adds
+                // it): not the day's own office, nor the saint a temporal office commemorates.
+                let winner = macroContext.dayWinnerPath
+                if commemorated.first?.hasPrefix("Tempora") != true {
+                    commemorated = [winner] + (winner.hasPrefix("Tempora") ? [] : commemorated)
+                }
             } else {
                 commemorated = commemorations.votivesNinthLesson(day: day, month: month, year: year, votivePath: office).map { [$0] } ?? []
             }
@@ -875,10 +878,13 @@ extension HourAssembler {
         var blessings: [String]
         if nocturn > 0, has(matins.rule, "9 lectiones") {
             blessings = lines("Nocturn \(nocturn)")
-            if nocturn == 3, has(office, "Sancti|Quad5-5") {
+            // A votive Commune of the saints or of Our Lady is said as a feast, *Cuius festum
+            // cólimus*; DO asks for a file in `Sancti`.
+            let votiveFeast = Officium.isVotiveCommune(office) && !office.contains("C8") && !Self.votivesAsDO
+            if nocturn == 3, has(office, "Sancti|Quad5-5") || votiveFeast {
                 if has(office, "12-25") {
                     blessings = lines("Nocturn 3 12-25")
-                } else if has(rankTitle, #"(?:\bss?\.|\bbb?\.|sanctorum)"#) || has(commune, "C11|08-15|09-08|12-08") {
+                } else if has(rankTitle, #"(?:\bss?\.|\bbb?\.|sanctorum)"#) || has(commune, "C11|08-15|09-08|12-08") || votiveFeast {
                     let shift = cujusQ(rankTitle, rule: matins.rule, commune: commune)
                     if blessings.count > 3 + shift, blessings.count > 1 {
                         blessings[1] = blessings[3 + shift]
@@ -940,7 +946,7 @@ extension HourAssembler {
         if rankTitle.contains("S. P. N. Benedicti Abbatis") { return 5 }
         var j = 0
         if has(rankTitle, "(virgin|vidu[aæ]|poenitentis|pœnitentis|C6|C7)"), !has(rankTitle, "C[2-5]") { j += 2 }
-        if has(rankTitle, #"(?:ss\.|bb\.|sanctorum|sociorum)"#) { j += 1 }
+        if has(rankTitle, #"(?:ss\.|bb\.|sanctorum|sociorum|^commune pluri)"#) { j += 1 }
         return j
     }
 

@@ -52,14 +52,24 @@ private func withoutCommemorations(_ rows: [BilingualRow]) -> [BilingualRow] {
 /// Claræ dies"); the app prints *N.*, as the book does (decided 26 December 2026).
 private func withoutDaysName(_ text: String) -> String {
     [
-        (#"(Triumphális beáti Mártyris ).{1,60}?( dies hódie)"#, "N."), (#"(\bBeáti ).{1,60}?( dies, cuius festivitátem)"#, "N."),
+        (#"(Triumphális beáti Mártyris ).{1,60}?( dies hódie)"#, "N."), (#"(\bBeáti ).{1,60}?( dies, cu[ij]us festivitátem)"#, "N."),
         (#"(\bBeatórum ).{1,60}?( dies, quórum festivitátem)"#, "N. et N."), (#"(beáti Patris nostri ).{1,60}?( ad paradísum)"#, "N."),
-        (#"(beatíssimi Patris nostri ).{1,60}?(, cuius hódie)"#, "N."), (#"(whereon the blessed Martyr ).{1,60}?( conquered)"#, "N."),
+        (#"(beatíssimi Patris nostri ).{1,60}?(, cu[ij]us hódie)"#, "N."), (#"(whereon the blessed Martyr ).{1,60}?( conquered)"#, "N."),
         (#"(The blessed ).{1,60}?(, whose Feast we are)"#, "N."), (#"(most blessed Father ).{1,60}?( whose Feast)"#, "N."),
         (#"(our blessed Father ).{1,60}?(,? passed)"#, "N."),
+        // The Order's responsories.
+        (#"(Gloriósus Dei amicus ).{1,60}?(, [IJ]esu Dómini)"#, "N."), (#"(Sancte ).{1,60}?(, Christi Conféssor)"#, "N."),
+        (#"(O sante ).{1,60}?(, sidus áureum)"#, "N."), (#"(sub honóre beátæ ).{1,60}?(, \* )"#, "N."),
     ].reduce(text) { text, rule in
         text.replacingOccurrences(of: rule.0, with: "$1\(rule.1)$2", options: .regularExpression)
     }
+}
+
+/// Pages of the Dominican rite where DO is wrong (`docs/rubrics-votive-commons.md` §4).
+private func isDOError(_ text: String, code: String, hour: CanonicalHour) -> Bool {
+    // Our Lady in Paschaltide: DO doesn't change the psalms of the Cistercian Matins it reads
+    // (84, 86, 95) into the Order's (95, 96, 97), as it does in the rest of the year.
+    code == "C11" && hour == .matutinum && text.contains("Psalmus 84 [7]") && text.contains("Psalmus 95 [9]")
 }
 
 /// No votive is said in the Triduum, and DO's pages of it keep the Communes' alleluias there.
@@ -92,6 +102,9 @@ func votiveCommonsAudit(_ common: VotiveCommon) throws {
             guard let archive = try votiveArchive(rite.prefix + path) else { Issue.record("\(rite.prefix + path) is missing"); continue }
             for (name, text) in archive.sorted(by: { $0.key < $1.key }) {
                 guard let page = page(name), !inTriduum(year: page.year, month: page.month, day: page.day) else { continue }
+                if rite == .op, isDOError(text, code: code, hour: hour) { report.daysChecked += 1; continue }
+                // The Order has no file for `C4c`, `C5c` and `C7b`, and DO prints what it misses.
+                let text = text.replacingOccurrences(of: "Versum 0 missing", with: "")
                 let rows = withoutCommemorations(withoutMartyrology(OracleFixture.rows(text)))
                     .map { BilingualRow(latin: withoutDaysName($0.latin), english: withoutDaysName($0.english)) }
                 let label = "\(code) \(name.suffix(40))"
@@ -107,7 +120,10 @@ func votiveCommonsAudit(_ common: VotiveCommon) throws {
                             }
                         }
                     }
-                    if let assembled { single.add(hour: assembled, rows: rows, title: title, date: label) } else { single.failedToAssemble.append(label) }
+                    guard let assembled else { single.failedToAssemble.append(label); return single }
+                    // Where the Order's text has no English, DO repeats the Latin beside it.
+                    let (hour, rows) = rite == .op ? reconciledEnglish(assembled, rows: rows) : (assembled, rows)
+                    single.add(hour: hour, rows: rows, title: title, date: label)
                     return single
                 }
                 let single = audited(correcting: true)
@@ -136,6 +152,8 @@ func votiveCommonsBeaAudit(_ common: VotiveCommon) throws {
         for (name, text) in archive.sorted(by: { $0.key < $1.key }) {
             guard let page = page(name), !inTriduum(year: page.year, month: page.month, day: page.day) else { continue }
             pages += 1
+            if rite == .op, isDOError(text, code: code, hour: hour) { continue }
+            let text = text.replacingOccurrences(of: "Versum 0 missing", with: "")
             func found(correcting: Bool) -> [String] {
                 let (assembled, _) = HourAssembler.$votivesAsDO.withValue(true) {
                     HourAssembler.$saysIubeAsSaid.withValue(false) {

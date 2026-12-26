@@ -209,7 +209,7 @@ private func page(
         guard let saint = try thirdNocturn("2026-07-08"), let sunday = try thirdNocturn("2026-07-12"), let simple = try thirdNocturn("2026-02-03")
         else { return }
         #expect(saint.contains("Commemoratio: S. Elisabeth"))
-        #expect(sunday.contains("Commemoratio Dominicæ"))
+        #expect(sunday.contains("Commemoratio Dominica"))
         #expect(!simple.contains("Commemoratio"))
     }
 
@@ -221,7 +221,10 @@ private func page(
             #expect(matins.sections.filter { [.nocturnusI, .nocturnusII, .nocturnusIII].contains($0.kind) }.count == 3)
             let first = matins.sections.first { $0.kind == .nocturnusI }?.text ?? ""
             #expect(first.contains("Act") && !first.contains("Mich") && !first.contains("Nah"))
-            #expect(matins.sections.first { $0.kind == .nocturnusII }?.text.contains("Mártyris N. dies") == true, "\(rite) \(editio)")
+            #expect(!matins.sections.contains { $0.kind == .nocturnusII && $0.text.contains("Clement") }, "\(rite) \(editio)")
+            // The Order's Commune has other lessons.
+            guard rite == .romanus else { continue }
+            #expect(matins.sections.first { $0.kind == .nocturnusII }?.text.contains("Mártyris N. dies") == true, "\(editio)")
         }
     }
 
