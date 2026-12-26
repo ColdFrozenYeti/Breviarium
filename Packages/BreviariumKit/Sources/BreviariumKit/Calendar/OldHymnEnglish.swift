@@ -80,6 +80,13 @@ public enum OldHymnEnglish {
                 guard case .prose(let text, _) = unit, let match = byKey[key(text)] ?? nil else { return unit }
                 return .prose(text, english: translation[match])
             }
+            // A last stanza the day changed (the Nativity's doxology on 21 November 2027, 1954)
+            // keeps the English it has with the revised hymn.
+            if let last = units.lastIndex(where: { if case .prose = $0 { true } else { false } }), case .prose(let text, nil) = units[last],
+                byKey[key(text)] == nil, let doxology = translation.last
+            {
+                units[last] = .prose(text, english: doxology)
+            }
             guard units.contains(where: hasEnglish) else { return units }
         }
 

@@ -89,7 +89,9 @@ private func auditHymns(_ set: String, editio: Editio, hour: CanonicalHour, offi
             if app != nil { audit.problems["a hymn where DO has none", default: []].append(date) }
             continue
         }
-        let latin = letters(fixture.texts[index][0]), translation = letters(fixture.texts[index][1])
+        // Where DO joins two hymns (18 May 2026, 1954) it prints the second one's `v.` marker.
+        let texts = fixture.texts[index].map { letters($0.replacingOccurrences(of: " v. ", with: " ")) }
+        let latin = texts[0], translation = texts[1]
         guard let app else { audit.problems["no hymn; DO \(latin.prefix(30))", default: []].append(date); continue }
         if app.noted { audit.noted += 1 }
         if app.latin == latin, app.english == translation { continue }
