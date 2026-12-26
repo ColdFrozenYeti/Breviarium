@@ -43,6 +43,10 @@ case "$rite" in
   da1954) do_version="Divino Afflatu - 1954" ; prefix="da1954/" ;;
   *) echo "unknown rite: $rite" >&2; exit 2 ;;
 esac
+# 2.1: FIXTURE_DATES=<file of YYYY-MM-DD lines> renders only those dates of the given years
+# (the votive offices of 2.1), and DO_ROOT=<dir with web/> renders from another copy of DO
+# (scripts/votives/generate-all.sh's corrected one).
+fixture_dates="${FIXTURE_DATES:+$(realpath "$FIXTURE_DATES")}"
 lang1=Latin
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
@@ -70,14 +74,21 @@ raw_dir="data/oracle-fixtures/raw-${rite:+$rite-}$set_name-$hour${votive:+-$voti
 rm -rf "$raw_dir"
 mkdir -p "$raw_dir" "data/oracle-fixtures/$dest"
 
-perl -e '
+ONLY_DATES="$fixture_dates" perl -e '
   my ($first, $last, $lang1, $lang2, $format, $suffix, $hour, $votive, @priests) = @ARGV;
+  my %only;
+  if ($ENV{ONLY_DATES}) {
+    open(my $f, "<", $ENV{ONLY_DATES}) or die "dates: $!";
+    while (<$f>) { $only{$1} = 1 if /^(\d{4}-\d\d-\d\d)/ }
+    die "no dates in $ENV{ONLY_DATES}\n" unless %only;
+  }
   for my $y ($first .. $last) {
     my $leap = ($y % 4 == 0 && $y % 100 != 0) || $y % 400 == 0;
     my @dim = (31, $leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31);
     for my $m (1 .. 12) {
       for my $d (1 .. $dim[$m - 1]) {
         my $iso = sprintf("%04d-%02d-%02d", $y, $m, $d);
+        next if %only && !$only{$iso};
         for my $p (@priests) {
           my $tag = $p ? "priestY" : "priestN";
           print "$m-$d-$y\t$p\t$lang2\t$y/${iso}_${tag}_$suffix\t$lang1\t$format\t$hour\t$votive\n";
@@ -88,7 +99,7 @@ perl -e '
 ' "$first" "$last" "$lang1" "$lang2" "$format" "$suffix" "$hour" "$votive" $priests > "$raw_dir/manifest.tsv"
 echo "==> $(wc -l < "$raw_dir/manifest.tsv") renders ($set_name, $first-$last)"
 
-DO_ROOT="$repo_root/data/divinum-officium" ORACLE_RAW="$raw_dir" ORACLE_VERSION="$do_version" \
+DO_ROOT="${DO_ROOT:-$repo_root/data/divinum-officium}" ORACLE_RAW="$raw_dir" ORACLE_VERSION="$do_version" \
   xargs -d '\n' -P "$(nproc)" -I{} bash scripts/docker/oracle-worker.sh "{}" < "$raw_dir/manifest.tsv"
 
 empty_count=$(find "$raw_dir" -mindepth 2 -type f -empty | wc -l | tr -d ' ')

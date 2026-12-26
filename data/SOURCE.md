@@ -214,6 +214,27 @@ pinned commit above. The layout is the Dominican sets' under `da1954/`. None emp
 
 402 MB in all, 313 archives, the largest under 50 MB.
 
+### 2.1 sets: the votive offices
+
+Generated 2026-12-26 by `scripts/votives/generate-all.sh` for the Dedication (`C8`), the
+common of Our Lady (`C11`) and the 19 commons of the saints (`docs/rubrics-votive-commons.md`),
+in all three rites (nothing, `da1954/` and `op/` before the paths below). DO ran on the host's
+Perl from a **copy of the pinned commit with one correction**: two lines of `horascommon.pl`
+that give a votive common three lessons at Matins instead of nine. The dates are in
+`scripts/votives/dates.txt`; the archives keep the older sets' names, but only `C2`'s for 2026
+hold every day.
+
+| Set | Path | Content | Size (1962, 1954, Dominican) |
+|---|---|---|---|
+| Hours | `votives/<code>/<Hour>/2026.tar.gz` | Vulgate Latin + English, priest off, rows: `C2` every day, the others 62 dates (Matins 21) | 23, 26, 22 MB |
+| Hours, Pius XII | `votives-bea/<code>/<Hour>/2026.tar.gz` | Pius XII Latin, priest off, flat, 10 dates | 2.2, 3.8, 2.3 MB |
+| Hold-outs | `holdout/2044-<code>-<Hour>.tar.gz` | Vulgate Latin + English, priest off and on, rows, 8 dates (Matins 4) | 5.1, 5.7, 4.9 MB |
+
+About 95 MB in all, 1,512 archives, 48,660 pages. None empty, every Matins with nine lessons.
+As a check on the host's Perl, `C12` at Terce for 2026 came out the same as the Beta 4 set on
+all 365 days. One page has a DO error, already known (`docs/rubrics-op1962.md`): Dominican
+Vespers of `C2` on 6 August, in the Transfiguration's commemoration.
+
 ### Beta 3 additions to the bundled data
 
 - **`Tabulae/Stransfer/*.txt`**, the Scripture (initia) transfer tables that DO's

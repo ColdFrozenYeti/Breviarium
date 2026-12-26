@@ -96,7 +96,7 @@ The user does not own a Mac and will not buy one. Design every workflow around t
 - **Scrolling:** horizontal pages / vertical scroll; **Page turn:** slide / page curl (see *Paging*).
 - **Release notes** and **About**: plain screens opened from Settings; release notes list what each release added, newest first (added 2026-09-25).
 - **The Martyrology** is a separate "hour" of its own in the picker, listed right after Prime, rather than a section of Prime (decided 2026-09-24). It follows the traditional system: read on the eve, so a date shows the next day's entry. It is Latin only (decided 2026-09-26).
-- **Later:** a votive office picker (votive offices where the rubrics permit).
+- **Later (2.1, decided 2026-12-26, `docs/2.1_votives_plan.md`):** *Officium votivum*, a fourth *Officium* row opening a list: the Dedication of a church, the common of Our Lady and the commons of the saints. A chosen votive lasts until the end of the day; the Kalendarium, the widgets and the reminders keep following the day's own office.
 - **English translation is deferred to beta** (decided 2026-09-24): the toggle stays visible but disabled, and the alpha snapshot matrix is English off only.
 
 ## Texts and orthography
