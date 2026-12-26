@@ -77,10 +77,10 @@ private func isDOError(_ text: String, code: String, hour: CanonicalHour) -> Boo
 
 /// DO's page without what it prints wrongly around the texts: the Order has no file for `C4c`,
 /// `C5c` and `C7b`, and DO prints what it misses; and Prime's Gospel in English for several
-/// martyrs in Paschaltide keeps the file's line marks and takes the Latin's I.
+/// martyrs in Paschaltide keeps the file's line marks.
 private func withoutDONoise(_ text: String) -> String {
-    text.replacingOccurrences(of: "Versum 0 missing", with: "").replacingOccurrences(of: "In that time, Iesus said", with: "In that time, Jesus said")
-        .replacingOccurrences(of: "~", with: "")
+    let text = text.replacingOccurrences(of: "Versum 0 missing", with: "")
+    return text.contains("he that abideth in me,~") ? text.replacingOccurrences(of: "~", with: "") : text
 }
 
 /// No votive is said in the Triduum, and DO's pages of it keep the Communes' alleluias there.
