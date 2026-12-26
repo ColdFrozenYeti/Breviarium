@@ -58,11 +58,56 @@ private struct HymnAudit {
     var problems: [String: [String]] = [:]
     var noted = 0
     var englishKept = 0
+    var asPrinted = 0
 }
 
 /// Where DO's option keeps the revised hymn or doxology (`docs/hymni-antiqui.md` §3): the
 /// Epiphany and its week, and the vigil in 1954.
 private let gapDates: Set<String> = Set((5...13).map { String(format: "01-%02d", $0) })
+
+/// Where the 1912 Antiphonale's older hymns differ from DO's (§3 again), as the audit's own
+/// list, letters only: DO's words, then the book's.
+private let printedReadings: [(String, String)] = [
+    ("et vota solvámus tibi", "et ora solvámus tibi"),
+    ("confírmet actus strénuos", "infórmet actus strénuos"),
+    ("pallens facéssat", "pallens fatíscat"),
+    ("qua maior exstat cáritas", "quo maior exstet cáritas"),
+    ("ut vana cuncta próterat", "ut vana cuncta térreat"),
+    ("qui lúcidas centrum", "qui lúcidum centrum"),
+    ("ut stirpe ab una", "ut stirpe una"),
+    ("mentis diéscant", "mentis dehíscant"),
+    ("dimítte nostra crímina et da quiéta", "dimítte nunc peccámina et da quiéta"),
+    ("nemorúmque cultor", "eremíque cultor"),
+    ("ob sacrum cuius túmulum", "ad sacrum cuius túmulum"),
+    ("et luculénta prǽdia", "et lutulénta prǽdia"),
+    ("cum spíritu paráclito nunc et per omne sǽculum", "cum spíritu paráclito et nunc et in perpétuum"),
+    ("deo patri sit glória et fílio qui a mórtuis", "glória patri dómino natóque qui a mórtuis"),
+    (
+        "sit decus patri genitǽque proli et tibi compar utriúsque virtus spíritus semper deus unus omni témporis ævo",
+        "glória patri genitǽque proli et tibi compar utriúsque semper spíritus alme deus unus omni témpore sæcli"
+    ),
+    ("iesu tibi sit glória qui natus es de vírgine cum patre et almo", "glória tibi dómine qui natus es de vírgine cum patre et sancto"),
+    ("iesu tibi sit glória qui passus es pro sérvulis cum patre et almo", "glória tibi dómine qui passus es pro sérvulis cum patre et sancto"),
+    ("iesu tibi sit glória qui apparuísti géntibus cum patre et almo", "glória tibi dómine qui apparuísti hódie cum patre et sancto"),
+    ("iesu tibi sit glória qui te revélas párvulis cum patre et almo", "glória tibi dómine qui apparuísti hódie cum patre et sancto"),
+    ("glória tibi dómine qui natus es de vírgine cum patre et almo", "glória tibi dómine qui natus es de vírgine cum patre et sancto"),
+].map { (letters($0.0), letters($0.1)) }
+
+private func asPrinted(_ hymn: String) -> String {
+    printedReadings.reduce(hymn) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+}
+
+/// The feasts whose hymn the book names (first Vespers on the eve): the Stigmata, St
+/// Gabriel, and St Mary Magdalene's Vespers (at Matins where the eve hasn't had it).
+private func printedHymn(_ date: String, editio: Editio, hour: CanonicalHour) -> [String] {
+    switch (date.dropFirst(5), editio, hour) {
+    case ("09-16", .e1954, .vesperae), ("09-17", .e1954, .vesperae), ("09-17", .e1954, .matutinum), ("09-17", .e1954, .laudes):
+        ["isteconféssordóminisacrátus", "iesucorónacélsior"]
+    case ("03-23", .e1954, .vesperae), ("03-24", .e1954, .vesperae), ("03-24", .e1954, .matutinum): ["christesanctórumdecusangelórumrector"]
+    case ("07-21", _, .vesperae), ("07-22", _, .vesperae), ("07-22", _, .matutinum): ["patersupérnilúminis"]
+    default: []
+    }
+}
 
 private func auditHymns(_ set: String, editio: Editio, hour: CanonicalHour, officium: Officium = .diei) throws -> HymnAudit? {
     guard let bundle = RealCorpus.bundle, let fixture = try hymnFixture(set, hour) else { return nil }
@@ -103,6 +148,8 @@ private func auditHymns(_ set: String, editio: Editio, hour: CanonicalHour, offi
             audit.problems["English: DO \(translation) | app \(plain.english)", default: []].append(date)
         } else if officium == .parvumBMV ? app.latin.hasPrefix("meméntosalútisauctor") : gapDates.contains(String(date.dropFirst(5))), app.latin != latin {
             audit.gapsFilled.append(date)
+        } else if app.latin != latin, app.latin == asPrinted(latin) || printedHymn(date, editio: editio, hour: hour).contains(where: app.latin.hasPrefix) {
+            audit.asPrinted += 1
         } else if app.latin != latin {
             audit.problems["Latin corrected on an unexpected date: DO \(latin.prefix(60)) | app \(app.latin.prefix(60))", default: []].append(date)
         } else if app.english != translation, latin.hasPrefix("isteconféssor") || (latin.hasPrefix("laudamaterecclésia") && !app.paired) {
@@ -121,7 +168,7 @@ private func check(_ set: String, editio: Editio, hour: CanonicalHour, officium:
     if let only = ProcessInfo.processInfo.environment["BREVIARIUM_AUDIT_HOURS"], !only.isEmpty,
         !only.split(separator: ",").contains(Substring(hour.rawValue)) { return }
     guard let audit = try auditHymns(set, editio: editio, hour: hour, officium: officium) else { return }
-    print("\(set) \(hour): \(audit.checked) checked, \(audit.noted) noted, \(audit.gapsFilled.count) gaps filled, \(audit.englishKept) with other English than DO's")
+    print("\(set) \(hour): \(audit.checked) checked, \(audit.noted) noted, \(audit.gapsFilled.count) gaps filled, \(audit.asPrinted) as printed in 1912, \(audit.englishKept) with other English than DO's")
     let text = audit.problems.sorted { $0.value.count > $1.value.count }.prefix(20)
         .map { "  \($0.value.count)x, e.g. \($0.value.prefix(3)): \($0.key)" }.joined(separator: "\n")
     #expect(audit.problems.isEmpty, "\n\(set) \(hour):\n\(text)")

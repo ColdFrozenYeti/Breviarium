@@ -987,10 +987,10 @@ public struct HourAssembler {
         _ hymn: String, office: String, rule: String, commemoratioRule: String = "", macroContext: MacroContext, resolver: SectionResolver
     ) -> String {
         guard context.editio == .e1954, hymn.contains("*") else {
-            // *Hymni antiqui* under 1962, where DO leaves Epiphany's *O sola magnárum* the
-            // revised doxology and gives Vespers the older one (`docs/hymni-antiqui.md` §3).
-            guard context.hymniAntiqui, context.rite == .romanus, SectionResolver.correctsDOErrors, macroContext.hour == .laudes,
-                resolver.resolve(path: "Sancti/01-06", section: "Hymnus Laudes") == hymn, let star = hymn.firstIndex(of: "*")
+            // *Hymni antiqui* under 1962, where DO leaves Epiphany's hymns the revised
+            // doxology (`docs/hymni-antiqui.md` §3); the older one has English of its own.
+            guard context.hymniAntiqui, context.rite == .romanus, SectionResolver.correctsDOErrors, let star = hymn.firstIndex(of: "*"),
+                ["Hymnus Laudes", "Hymnus Vespera"].contains(where: { resolver.resolve(path: "Sancti/01-06", section: $0) == hymn })
             else { return hymn }
             return String(hymn[..<star]) + resolver.resolve(path: "Psalterium/Doxologies", section: "EpiT")
         }

@@ -73,7 +73,15 @@ public struct SectionResolver {
         // `horas.pl:117`: a line ending in `~` runs on into the next one as DO shows it
         // (Pent13-0's `[Ant 2]`, "Cum transíret ~" / "Iesus * quoddam castéllum…",
         // with a rubric-conditional alternative between them).
-        let text = shown(resolveSection(path: path, section: section, depth: 0))
+        var text = shown(resolveSection(path: path, section: section, depth: 0))
+        if fillsOldHymnGaps, !isEnglish, OldHymnBook.covers(path: path, section: requested) {
+            if let printed = OldHymnBook.hymn(path: path, section: requested) {
+                text = printed.replacing.reduce(shown(resolveSection(path: printed.path, section: printed.section, depth: 0))) {
+                    $0.replacingOccurrences(of: $1.0, with: $1.1)
+                }
+            }
+            text = OldHymnBook.corrected(text)
+        }
         if let hymns = Self.oldHymns { record(hymns, text: text, path: path, section: requested) }
         guard text.contains("~") else { return text }
         // The next line's own "r." (first letter red, `horas.pl:178`) goes before the
@@ -83,7 +91,7 @@ public struct SectionResolver {
 
     /// Notes a hymn's older text beside its revised one, for the English (`OldHymnEnglish`).
     private func record(_ hymns: OldHymnTexts, text: String, path: String, section: String) {
-        guard section.contains("Hymnus") || path.hasSuffix("Commune/C12") else { return }
+        guard section.contains("Hymnus") || section == "Doxology" || path.hasSuffix("Commune/C12") else { return }
         var revised = self
         revised.context.hymniAntiqui = false
         hymns.record(old: text, revised: revised.shown(revised.resolveSection(path: path, section: section, depth: 0)), isEnglish: isEnglish)
@@ -134,6 +142,7 @@ public struct SectionResolver {
         // `[Hymnus1 …]`, the Confessors' *Hac die lætus*, has its own English, but no English
         // `Hymnus1M`: DO falls back on the Latin one's reference and loses that English.
         if isEnglish, fillsOldHymnGaps, word.output == "Hymnus1" { return section }
+        if fillsOldHymnGaps, OldHymnBook.keepsPresentHymn(path: path, section: section) { return section }
         let old = section.replacingCharacters(in: word.range, with: String(word.output) + "M")
         return winningVariant(path: path, section: old) != nil ? old : section
     }

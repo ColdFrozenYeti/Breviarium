@@ -93,14 +93,44 @@ private func hymn(_ hour: Hour?) -> ShownHymn {
     #expect(old.english == revised.english)
 }
 
-@Test func aDifferentHymnHasNoEnglish() {
+@Test func magdaleneKeepsPaterSuperniLuminis() {
     guard RealCorpus.bundle != nil else { return }
-    // St Mary Magdalene's older Vespers hymn is another hymn, not an older form of
-    // *Patérni supérni lúminis*, whose English doesn't translate it.
-    let old = hymn(assembled(.vesperae, 22, 7, 2026))
-    #expect(old.latin.first?.hasPrefix("Lauda, mater Ecclésia") == true || old.latin.first?.hasPrefix("Lauda mater Ecclésia") == true)
-    #expect(old.english.allSatisfy { $0 == nil })
-    #expect(old.notes.isEmpty)
+    // The 1912 Antiphonale's older hymns keep it; DO's option gives *Lauda mater Ecclésia*.
+    let old = hymn(assembled(.vesperae, 22, 7, 2026)), revised = hymn(assembled(.vesperae, 22, 7, 2026, antiqui: false))
+    #expect(old.latin.first?.hasPrefix("Pater supérni lúminis") == true)
+    #expect(old.latin.last?.contains("Et nunc et in perpétuum") == true)
+    #expect(old.english == revised.english)
+}
+
+@Test func hymnsReadAsPrintedIn1912() {
+    guard RealCorpus.bundle != nil else { return }
+    func text(_ hour: CanonicalHour, _ day: Int, _ month: Int, _ year: Int = 2026, editio: Editio = .e1962) -> String {
+        hymn(assembled(hour, day, month, year, editio: editio)).latin.joined(separator: "\n")
+    }
+    #expect(text(.laudes, 8, 2).contains("Et ora solvámus tibi"))
+    #expect(text(.vesperae, 24, 6).contains("Ut queant laxis"))
+    #expect(text(.laudes, 24, 6).contains("eremíque cultor"))
+    #expect(text(.laudes, 22, 2).contains("Mentis dehíscant ténebræ"))
+    #expect(text(.laudes, 24, 5).contains("Dimítte nunc peccámina"))
+    #expect(text(.laudes, 24, 5).contains("Natóque, qui a mórtuis"))
+    // The older doxologies: the Transfiguration, the Seven Sorrows, Our Lady's Motherhood.
+    #expect(text(.vesperae, 6, 8).contains("Glória tibi, Dómine,\nQui apparuísti hódie"))
+    #expect(text(.laudes, 15, 9).contains("Glória tibi, Dómine,\nQui passus es pro sérvulis,\nCum Patre, et Sancto Spíritu"))
+    #expect(text(.tertia, 15, 9, editio: .e1954).contains("Glória tibi, Dómine,\nQui passus es pro sérvulis"))
+    // Christ the King's is later than the book.
+    #expect(text(.laudes, 25, 10).contains("Iesu, tibi sit glória,\nQui sceptra mundi témperas"))
+}
+
+@Test func theStigmataAndSaintGabrielHaveTheirOlderHymns() {
+    guard RealCorpus.bundle != nil else { return }
+    let vespers = hymn(assembled(.vesperae, 16, 9, 2026, editio: .e1954))
+    #expect(vespers.latin.first?.contains("Hac die lætus méruit beáta\nVúlnera Christi") == true)
+    #expect(hymn(assembled(.laudes, 17, 9, 2026, editio: .e1954)).latin.joined().contains("Christi recépit stígmata"))
+    let gabriel = hymn(assembled(.matutinum, 24, 3, 2026, editio: .e1954))
+    #expect(gabriel.latin.first?.contains("Rector humáni géneris et auctor") == true)
+    #expect(gabriel.latin.count == 6)
+    // The stanzas of St Michael and St Raphael aren't in the revised hymn, so have no English.
+    #expect(gabriel.english.map { $0 != nil } == [true, false, true, false, true, true])
 }
 
 @Test func primoDierumLeavesOnlyItsExtraStanzaWithoutEnglish() {
