@@ -71,6 +71,8 @@ struct ContentView: View {
             .task { await ReminderCenter.shared.refresh(settings) }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await ReminderCenter.shared.refresh(settings) } }
+                // A votive office of an earlier day gives way to the day's (2.1).
+                if phase == .active { settings.endVotiveOfAnotherDay() }
                 // Keep screen awake (1.7): set again each time the app comes to the front,
                 // as iOS may have reset it while the app was away.
                 if phase == .active { ScreenAwake.apply(settings.keepScreenAwake) }

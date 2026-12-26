@@ -69,6 +69,15 @@ final class IPadUITests: BreviariumUITestCase {
         matins.terminate()
     }
 
+    /// A votive office (2.1) on facing pages.
+    func testVotiveFacingEnglish() {
+        let app = launchApp(date: "2026-09-16", english: true, officium: "martyrPontifex")
+        turnLandscape()
+        XCTAssertTrue(counter(app).hasPrefix("Page 1 of"), counter(app))
+        captureWindow(app, "ipad-votive-facing-1")
+        app.terminate()
+    }
+
     /// Portrait: one page, as on the iPhone, with the line held to about 34 em; English on
     /// side by side.
     func testPortrait() {

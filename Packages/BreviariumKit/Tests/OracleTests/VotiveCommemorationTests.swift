@@ -238,6 +238,27 @@ private func page(
         }
     }
 
+    /// Every votive's title block on every hour: its Commune's heading, as a I class feast.
+    @Test func titleBlocks() throws {
+        guard let bundle = RealCorpus.bundle else { return }
+        let corpus = bundle.makeLatinCorpus(psalter: .vulgate)
+        for (rite, editio, rank) in [(Rite.romanus, Editio.e1962, "I. classis"), (.romanus, .e1954, "Duplex I. classis"), (.dominicanus, .e1962, "I. classis")] {
+            let calendar = bundle.makeSanctoralCalendar(rite: rite, editio: editio)
+            for hour in CanonicalHour.allCases {
+                let context = ConditionalContextBuilder.build(
+                    day: 16, month: 9, year: 2026, ad: hour.doName, rubrica: rite.doVersion(editio: editio), corpus: corpus, sanctoralCalendar: calendar
+                )
+                let engine = LiturgicalCalendarEngine(corpus: corpus, context: context, sanctoralCalendar: calendar)
+                for officium in Officium.votives {
+                    let block = try #require(engine.day(for: hour, day: 16, month: 9, year: 2026, officium: officium)).titleBlock
+                    #expect(block.nameLine == officium.votiveTitle)
+                    #expect(block.classisLine == rank, "\(rite) \(editio) \(hour) \(officium)")
+                }
+            }
+        }
+        #expect(Officium.votives.allSatisfy(\.isVotive) && !Officium.ordinary.contains(where: \.isVotive))
+    }
+
     /// A common of the saints is said as a feast: *Cuius festum cólimus* in the third nocturn.
     /// The Dedication, a feast of the Lord, has the general blessing.
     @Test func thirdNocturnBlessing() throws {

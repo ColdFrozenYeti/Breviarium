@@ -57,6 +57,39 @@ public enum Officium: String, Sendable, Codable {
         }
     }
 
+    /// One of 2.1's votive offices, which last a day.
+    public var isVotive: Bool { communeCode != nil }
+
+    /// A votive office's title, as the breviary heads its Commune (DO's own titles mix
+    /// capitals and leave out ligatures: "Commune Dedicationis Ecclesiae").
+    public var votiveTitle: String? { communeHeading.map { "Commune " + $0 } }
+
+    /// The title without *Commune*, for the list, which has it as its heading.
+    public var communeHeading: String? {
+        switch self {
+        case .diei, .parvumBMV, .defunctorum: nil
+        case .dedicatio: "Dedicationis ecclesiæ"
+        case .beataMaria: "festorum beatæ Mariæ Virginis"
+        case .martyrPontifex: "unius Martyris Pontificis"
+        case .martyr: "unius Martyris"
+        case .martyresPontifices: "plurimorum Martyrum Pontificum"
+        case .martyres: "plurimorum Martyrum"
+        case .confessorPontifex: "Confessoris Pontificis"
+        case .doctorPontifex: "Doctoris Pontificis"
+        case .confessoresPontifices: "plurium Confessorum Pontificum"
+        case .confessor: "Confessoris non Pontificis"
+        case .doctor: "Doctoris non Pontificis"
+        case .abbas: "Abbatis"
+        case .confessores: "plurium Confessorum non Pontificum"
+        case .virgoMartyr: "Virginis et Martyris"
+        case .virgo: "Virginis"
+        case .virginesMartyres: "plurium Virginum et Martyrum"
+        case .martyrNonVirgo: "Martyris non Virginis"
+        case .nonVirgo: "nec Virginis nec Martyris"
+        case .martyresNonVirgines: "plurium Martyrum non Virginum"
+        }
+    }
+
     /// The hours the office has, in order (`dialogcommon.pl:54-60`: the Dead has only
     /// Matins, Lauds and Vespers).
     public var hours: [CanonicalHour] {
