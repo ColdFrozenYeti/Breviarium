@@ -158,6 +158,8 @@ DO's data also has errors in the Dominican commons:
   year. The app says the Order's all year, and the comparison leaves those pages out.
 - **Holy women, first Vespers in Eastertide** (`C6`). The Paschal text DO looks for has no
   such line, so DO prints no antiphon but *allelúia*. The app keeps *Veniénte sponso*.
+- **A martyr's Matins on Christmas Eve.** DO takes the invitatory meant for three lessons,
+  *Regem Mártyrum*, on a page that has nine. The app keeps *Regem sempitérnum*.
 - **Two full stops** after three first Vespers antiphons (`C6`, `C7`, `C7a`). The app prints one.
 
 ## 5. What it means for the engine

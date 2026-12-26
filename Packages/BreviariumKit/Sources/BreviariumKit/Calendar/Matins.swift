@@ -219,7 +219,8 @@ extension HourAssembler {
             // invitatory, "sancæ Cyríaci, Largi et Smarágdi", 8 August 2025); the Common's
             // "N." is kept instead, as in the Lauds versicle (`docs/rubrics-op1962.md` §8).
             var named = matins.office
-            if !SectionResolver.correctsDOErrors, resolver.context.rite == .dominicanus, text.contains("N."),
+            // (A votive Commune is its own winner to DO, and keeps its "N.".)
+            if !SectionResolver.correctsDOErrors, resolver.context.rite == .dominicanus, text.contains("N."), !Officium.isVotiveCommune(named),
                 !resolver.sectionExists(path: named, section: "Name"),
                 let commemorated = Commemorations(corpus: corpus, context: context, calendar: calendar)
                     .laudsCommemorations(day: matins.day, month: matins.month, year: matins.year).first?.path
