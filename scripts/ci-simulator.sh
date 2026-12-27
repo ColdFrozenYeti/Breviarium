@@ -53,6 +53,17 @@ print(ts[0]["identifier"] if ts else "")')
 fi
 
 echo "Simulator ($kind): $udid" >&2
+# The simulator of the pass before (the iPhone's, in the Duo's group) is shut down first. The
+# Duo's group hit its 60 minutes on 15 December and twice on 27 December 2026, the Duo taking
+# up to 19 minutes to start its first test beside an idle iPhone, which probably slowed the
+# runner. The Duo's second pass keeps its own simulator.
+xcrun simctl list devices booted -j | KEEP="$udid" python3 -c '
+import json, os, sys
+for ds in json.load(sys.stdin)["devices"].values():
+    for d in ds:
+        if d["udid"] != os.environ["KEEP"]: print(d["udid"])' | while read -r other; do
+  xcrun simctl shutdown "$other" >&2 || true
+done
 xcrun simctl boot "$udid" >&2 || true
 xcrun simctl bootstatus "$udid" -b >&2
 
