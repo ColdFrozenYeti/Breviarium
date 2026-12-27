@@ -49,7 +49,7 @@ appendix *Hymni antiqui* of the Vatican *Antiphonale* of 1912 (51 pages, from IM
 committed). It has the older hymns of Lauds, the little hours, Vespers and Compline, and
 none for Matins. Every hymn it prints was compared with DO's on 26 December 2026. Most agree,
 spelling and punctuation aside; the rest keep words or doxologies of the 1632 revision in DO,
-and the app takes the book's (`OldHymnBook`):
+and the app takes the book's (`OldHymnBook`; decided by the user on 26 December 2026):
 
 | Hymn | DO | The book (page) |
 |---|---|---|
