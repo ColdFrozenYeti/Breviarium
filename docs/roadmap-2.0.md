@@ -29,6 +29,7 @@ is checked against them page by page.
 | **2.0 Beta 3** | **The Ambrosian Office of the Dead** and **the Ambrosian Little Office**, each a standalone, precisely named office like *Completorium Ambrosianum*. | No | Their sources prepared: the Office of the Dead needs OCR of a combined Office and Mass book; the Little Office is LaTeX; edition, completeness and rights confirmed for each (`ambrosian-sources.md`) |
 | **2.0 Beta 4** | **The full Ambrosian office** (the 1957 *Breviarium Ambrosianum*): every hour, with the calendar Beta 6 began. | No | Church of Ambrose's help (the user will ask them): a complete primary source, and its transcription, as for Compline. Until then this step waits, and 2.0 can ship without it |
 | **2.0** | A release pass, then a freeze. | | Everything above |
+| **2.1** | **Hymni antiqui** (`hymni-antiqui.md`, decided 2026-12-26): a switch for the Roman hymns from before Urban VIII's revision of 1632, 1962 and 1954. | Yes | Nothing |
 | Alongside | **The Android app** (`android_plan.md`, decided 2026-12-26): the same engine in a native Android app, on its own dates. | Yes | A Google Play account and its closed test |
 | Maybe, later | **The Monastic office** (DO's *Monastic - 1963*). | Yes | Nothing; not planned |
 

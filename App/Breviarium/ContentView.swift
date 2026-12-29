@@ -131,7 +131,7 @@ struct ContentView: View {
             dataStore.content(
                 for: hour, day: displayedDate.day, month: displayedDate.month, year: displayedDate.year, priest: choice.priest,
                 psalter: choice.psalter, english: choice.english, officium: choice.officium, rite: choice.rite,
-                editio: choice.editio
+                editio: choice.editio, hymniAntiqui: choice.hymniAntiqui
             )
         case .martyrologium:
             dataStore.martyrologyContent(day: displayedDate.day, month: displayedDate.month, year: displayedDate.year, rite: choice.rite, editio: choice.editio)

@@ -10,6 +10,10 @@ struct ReleaseNotesView: View {
     }
 
     private static let releases: [Release] = [
+        Release(name: "2.1", notes: [
+            "Hymni antiqui, in Settings below Sacerdos vel diaconus adest: on, the Roman office, 1962 or 1954, has its hymns as they were before Pope Urban VIII had them rewritten in 1632: Cónditor alme síderum, Ad cenam Agni próvidi, Urbs beáta Ierúsalem. Off by default. The Dominican office always has them.",
+            "With English on, a hymn whose older text has no translation of its own keeps the revised hymn's, with a small grey line saying so.",
+        ]),
         Release(name: "2.0 Beta 1", notes: [
             "The Roman office of 1954, before the 1955 simplification, under the Divino Afflatu rubrics: choose it under Editio in Settings, below Romanus. 1962 stays the default.",
             "Everything the 1962 office has is there in the 1954 edition: every hour with its octaves, vigils and first Vespers, the Preces, the suffrage of the saints and the Quicumque, the Little Office, the Office of the Dead, the 1954 Martyrology, both psalters and the English.",
