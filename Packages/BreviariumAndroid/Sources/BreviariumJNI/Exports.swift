@@ -8,11 +8,13 @@ import OfficeBridge
 
 private nonisolated(unsafe) var engine: OfficeEngine?
 
-/// Loads the data file; the error's description on failure, `nil` on success.
+/// Loads the data file; the error's description on failure, `nil` on success. The bytes are
+/// only read during the call, so they aren't copied.
 @_cdecl("breviarium_load")
 public func breviariumLoad(_ bytes: UnsafePointer<UInt8>, _ count: Int) -> UnsafeMutablePointer<CChar>? {
     do {
-        engine = try OfficeEngine(data: Data(bytes: bytes, count: count))
+        let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), count: count, deallocator: .none)
+        engine = try OfficeEngine(data: data)
         return nil
     } catch {
         return strdup("\(error)")

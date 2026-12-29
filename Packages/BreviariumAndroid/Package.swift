@@ -20,6 +20,7 @@ let package = Package(
         .target(name: "BreviariumJNI", dependencies: ["OfficeBridge"]),
         // The entry points Java looks up; `jni.h` comes from the Android NDK, so off
         // Android this target compiles to nothing.
-        .target(name: "CBreviariumJNI"),
+        // `libandroid`, part of every Android, opens the data file inside the app.
+        .target(name: "CBreviariumJNI", linkerSettings: [.linkedLibrary("android", .when(platforms: [.android]))]),
     ]
 )
