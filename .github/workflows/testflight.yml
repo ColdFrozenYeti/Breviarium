@@ -94,6 +94,18 @@ jobs:
           chmod 600 "$KEY"
           echo "ASC_KEY_PATH=$KEY" >> "$GITHUB_ENV"
 
+      # Each run's archive makes a new Apple Development certificate ("Created via API"),
+      # since the runner keeps no private key, and Apple caps how many a team may hold:
+      # run 49538034355 (15 December 2026) failed with "Your account has reached the
+      # maximum number of certificates". So the ones earlier runs made are revoked first.
+      # Development certificates only: they sign nothing that ships, since the export
+      # re-signs with the cloud-managed distribution certificate.
+      - name: Revoke the development certificates earlier runs made
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: ruby scripts/asc-revoke-ci-dev-certs.rb "$ASC_KEY_PATH" "$ASC_KEY_ID" "$ASC_ISSUER_ID"
+
       # Signed at the archive (1.5), not unsigned as before: an unsigned archive embeds no
       # entitlements, so the export would sign the app and the widget without the App
       # Group the widgets read the app's settings through. An ad-hoc signature (no

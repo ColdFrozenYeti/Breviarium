@@ -1,0 +1,136 @@
+name: Android
+
+# The Swift engine on Android (docs/android_plan.md, milestone 1): the same package as the
+# iPhone app's, compiled for Android, run in an emulator and compared office by office with
+# the text Linux gives. The oracle audits check that Linux text against Divinum Officium;
+# this checks that Android doesn't change it. Linux runners only; nothing is signed but
+# with a throwaway debug key.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "Android/**"
+      - "Packages/**"
+      - "data/ambrosian/**"
+      - "data/divinum-officium"
+      - "scripts/android-*.sh"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Skips the jobs below when a push to a pull request changes nothing they check, as in
+  # kit-ci.yml.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+        run: scripts/ci-needs-run.sh android.yml '^(Android/|Packages/|data/ambrosian/|data/divinum-officium|scripts/android-.*\.sh|\.github/workflows/android\.yml)'
+
+  # The data file and the Linux text, with the toolchain of the oracle audits.
+  expected:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    container: swift:6.3.3-noble
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - run: scripts/android-expected.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-assets
+          path: Android/app/src/main/assets
+          if-no-files-found: error
+
+  # The engine for Android, with the toolchain its SDK needs.
+  engine:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/android-engine.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-libraries
+          path: Android/app/src/main/jniLibs
+          if-no-files-found: error
+
+  emulator:
+    needs: [expected, engine]
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Android the app supports, and the one Google Play has it target.
+        api: [29, 36]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-assets
+          path: Android/app/src/main/assets
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-libraries
+          path: Android/app/src/main/jniLibs
+      - name: Let the emulator use the machine's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build
+        working-directory: Android
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest lintDebug
+      - name: Compare in the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: scripts/android-emulator.sh android-results
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-results-api${{ matrix.api }}
+          path: |
+            android-results
+            Android/app/build/reports
+      # For a phone: its processor only, so the file is half the size.
+      - name: Build the file for a phone
+        if: matrix.api == 36
+        working-directory: Android
+        run: ./gradlew --no-daemon assembleDebug -Pabi=arm64-v8a
+      - uses: actions/upload-artifact@v7
+        if: matrix.api == 36
+        with:
+          name: breviarium-android-proof
+          path: Android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
