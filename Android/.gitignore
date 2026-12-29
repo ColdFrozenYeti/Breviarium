@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# Built from Packages/BreviariumAndroid and BreviariumData by scripts/android-engine.sh.
+app/src/main/jniLibs/
+app/src/main/assets/

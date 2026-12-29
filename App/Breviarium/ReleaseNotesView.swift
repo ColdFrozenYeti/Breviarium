@@ -11,6 +11,8 @@ struct ReleaseNotesView: View {
 
     private static let releases: [Release] = [
         Release(name: "2.1", notes: [
+            "Hymni antiqui, in Settings below Sacerdos vel diaconus adest: on, the Roman office, 1962 or 1954, has its hymns as they were before Pope Urban VIII had them rewritten in 1632: Cónditor alme síderum, Ad cenam Agni próvidi, Urbs beáta Ierúsalem. Off by default. The Dominican office always has them.",
+            "With English on, a hymn whose older text has no translation of its own keeps the revised hymn's, with a small grey line saying so.",
             "Breviarium opens on today's office by your phone's own clock. Near midnight it could open on the day before or after, depending on your time zone.",
         ]),
         Release(name: "2.0 Beta 1", notes: [

@@ -29,7 +29,8 @@ class BreviariumUITestCase: XCTestCase {
         section: String? = nil, english: Bool = false, psalter: String = "vulgate", hour: String = "Vespera",
         officium: String = "diei", rubrics: Bool = true, rite: String = "romanus", expectedTitle: String? = nil,
         priest: Bool? = nil, theme: String = "classicDark", font: String = "serif", menus: String = "standard",
-        reminders: String = "{}", editio: String = "1962", environment: [String: String] = [:]
+        reminders: String = "{}", editio: String = "1962", hymniAntiqui: Bool = false,
+        environment: [String: String] = [:]
     ) -> XCUIApplication {
         // Every launch starts in portrait: a failed step ends a test at once, so a rotation
         // undone at the end of a test could leak into the next ones (it did, B1-M5: a
@@ -50,6 +51,8 @@ class BreviariumUITestCase: XCTestCase {
             "-settings.reminders", reminders,
             // The edition of the Roman office (2.0 Beta 1), 1962 unless a test says otherwise.
             "-settings.editio", editio,
+            // The older hymns (2.1), off unless a test says otherwise.
+            "-settings.hymniAntiqui", hymniAntiqui ? "YES" : "NO",
         ]
         if let priest { app.launchArguments += ["-settings.priestPresent", priest ? "YES" : "NO"] }
         app.launch()
@@ -262,6 +265,7 @@ final class LaunchAndNavigationUITests: BreviariumUITestCase {
         XCTAssertTrue(app.staticTexts["Ambrosianus"].exists)
         XCTAssertTrue(app.staticTexts["Dominicanus"].exists)
         XCTAssertTrue(app.switches["Sacerdos vel diaconus adest"].exists)
+        XCTAssertTrue(app.switches["hymniAntiquiToggle"].exists)
         XCTAssertTrue(app.switches["Rubricæ"].exists)
         XCTAssertTrue(app.switches["English translation"].exists)
         XCTAssertTrue(app.buttons["psalterPicker"].exists || app.otherElements["psalterPicker"].exists || app.staticTexts["Psalterium"].exists)
@@ -278,7 +282,7 @@ final class LaunchAndNavigationUITests: BreviariumUITestCase {
         releaseNotes.tap()
         XCTAssertTrue(app.navigationBars["Release notes"].waitForExistence(timeout: 5))
         // The newest release heads the list.
-        XCTAssertTrue(app.staticTexts["2.0 Beta 1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["2.1"].waitForExistence(timeout: 5))
         let notes = XCTAttachment(screenshot: app.screenshot())
         notes.name = "settings-release-notes"
         notes.lifetime = .keepAlways
@@ -898,6 +902,60 @@ final class DominicanUITests: BreviariumUITestCase {
         Thread.sleep(forTimeInterval: 0.4)
         capture(app, "b5-pius12-Vespera-page2")
         app.terminate()
+    }
+}
+
+/// 2.1: *Hymni antiqui* (`docs/hymni-antiqui.md`). 1 December 2026, a feria of Advent, whose
+/// Vespers hymn is *Creátor alme síderum*, or *Cónditor alme síderum* with the switch on.
+final class HymniAntiquiUITests: BreviariumUITestCase {
+    /// The page's text, whichever of its text views it is in.
+    private func shows(_ app: XCUIApplication, _ text: String) -> Bool {
+        let predicate = NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text)
+        return app.textViews.matching(identifier: "officeText").matching(predicate).firstMatch.waitForExistence(timeout: 5)
+    }
+
+    /// The switch redraws the office once Settings closes, and is off under *Dominicanus*,
+    /// which always has the older hymns.
+    func testSwitchRedrawsTheHymn() {
+        let app = launchApp(date: "2026-12-01", section: "hymnus")
+        XCTAssertTrue(shows(app, "Creátor alme"), "the revised hymn by default")
+        app.buttons["settingsButton"].tap()
+        let toggle = app.switches["hymniAntiquiToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertTrue(toggle.isEnabled)
+        toggle.tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        // A tap on the row's middle can miss the knob (as in `testKeepScreenAwake`).
+        if toggle.value as? String != "1" { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
+        XCTAssertEqual(toggle.value as? String, "1")
+        capture(app, "hymni-antiqui-settings")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(shows(app, "Cónditor alme"), "the older hymn once Settings closes")
+        app.terminate()
+
+        let dominican = launchApp(date: "2026-12-01", rite: "dominicanus")
+        dominican.buttons["settingsButton"].tap()
+        let disabled = dominican.switches["hymniAntiquiToggle"]
+        XCTAssertTrue(disabled.waitForExistence(timeout: 5))
+        XCTAssertFalse(disabled.isEnabled)
+        capture(dominican, "hymni-antiqui-settings-dominicanus")
+        dominican.terminate()
+    }
+
+    /// The hymn alone and with English, where the grey line follows the revised hymn's
+    /// translation, in both editions.
+    func testHymnSnapshots() {
+        for editio in ["1962", "1954"] {
+            for english in [false, true] {
+                let app = launchApp(date: "2026-12-06", section: "hymnus", english: english, editio: editio, hymniAntiqui: true)
+                Thread.sleep(forTimeInterval: 0.4)
+                capture(app, "hymni-antiqui-\(editio)\(english ? "-en" : "")-Vespera-1")
+                app.swipeLeft()
+                Thread.sleep(forTimeInterval: 0.4)
+                capture(app, "hymni-antiqui-\(editio)\(english ? "-en" : "")-Vespera-2")
+                app.terminate()
+            }
+        }
     }
 }
 
