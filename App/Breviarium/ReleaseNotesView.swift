@@ -14,6 +14,8 @@ struct ReleaseNotesView: View {
             "Votive offices, for a church's own dedication, titular or patron: the Dedication, the common of Our Lady and 17 commons of the saints. Choose one under Officium votivum in Settings, below Romanus or Dominicanus. It lasts until the end of the day, then the app returns to the day's office.",
             "Every hour is there, in the 1962 and 1954 editions and the Dominican rite, with both psalters and the English. Each is said as a first class feast, with N. for the saint's name and only the commemorations the rubrics allow.",
             "The Kalendarium and the widgets keep to the day's own office.",
+            "Hymni antiqui, in Settings below Sacerdos vel diaconus adest: on, the Roman office, 1962 or 1954, has its hymns as they were before Pope Urban VIII had them rewritten in 1632: Cónditor alme síderum, Ad cenam Agni próvidi, Urbs beáta Ierúsalem. Off by default. The Dominican office always has them.",
+            "With English on, a hymn whose older text has no translation of its own keeps the revised hymn's, with a small grey line saying so.",
         ]),
         Release(name: "2.0 Beta 1", notes: [
             "The Roman office of 1954, before the 1955 simplification, under the Divino Afflatu rubrics: choose it under Editio in Settings, below Romanus. 1962 stays the default.",

@@ -52,6 +52,10 @@ public struct SectionResolver {
     /// (`DominicanEnglish`), so the Roman English shown for them carries the grey note.
     @TaskLocal public static var alterations: DominicanAlterations?
 
+    /// 2.1: while set, each hymn read with *Hymni antiqui* on is noted with its revised text
+    /// (`OldHymnEnglish`).
+    @TaskLocal public static var oldHymns: OldHymnTexts?
+
     /// Matches `setupstring()`'s own nesting cap (`SetupString.pl:698`: `$iiij++ > 6`).
     private static let maxInclusionDepth = 6
 
@@ -64,15 +68,33 @@ public struct SectionResolver {
 
     /// Resolves one section to its final text.
     public func resolve(path: String, section: String) -> String {
+        let requested = section
         let section = oldHymnSection(path: path, section: section)
         // `horas.pl:117`: a line ending in `~` runs on into the next one as DO shows it
         // (Pent13-0's `[Ant 2]`, "Cum transíret ~" / "Iesus * quoddam castéllum…",
         // with a rubric-conditional alternative between them).
-        let text = shown(resolveSection(path: path, section: section, depth: 0))
+        var text = shown(resolveSection(path: path, section: section, depth: 0))
+        if fillsOldHymnGaps, !isEnglish, OldHymnBook.covers(path: path, section: requested) {
+            if let printed = OldHymnBook.hymn(path: path, section: requested) {
+                text = printed.replacing.reduce(shown(resolveSection(path: printed.path, section: printed.section, depth: 0))) {
+                    $0.replacingOccurrences(of: $1.0, with: $1.1)
+                }
+            }
+            text = OldHymnBook.corrected(text)
+        }
+        if let hymns = Self.oldHymns { record(hymns, text: text, path: path, section: requested) }
         guard text.contains("~") else { return text }
         // The next line's own "r." (first letter red, `horas.pl:178`) goes before the
         // merge: Preces' "Orémus pro Pontífice nostro~" / "r. N.".
         return text.replacingOccurrences(of: #"[ \t]*~[ \t]*\n[ \t]*(?:r\.[ \t]*)?"#, with: " ", options: .regularExpression)
+    }
+
+    /// Notes a hymn's older text beside its revised one, for the English (`OldHymnEnglish`).
+    private func record(_ hymns: OldHymnTexts, text: String, path: String, section: String) {
+        guard section.contains("Hymnus") || section == "Doxology" || path.hasSuffix("Commune/C12") else { return }
+        var revised = self
+        revised.context.hymniAntiqui = false
+        hymns.record(old: text, revised: revised.shown(revised.resolveSection(path: path, section: section, depth: 0)), isEnglish: isEnglish)
     }
 
     /// Whether `path` actually resolves `section` under the current `context` — not just
@@ -111,14 +133,33 @@ public struct SectionResolver {
     }
 
     /// `specials.pl:520-530`, `tryoldhymn`: in the Dominican rite (as in the Monastic and
-    /// 1570 ones) a hymn is read from the older text, `Hymnus… ` with an `M` after its
+    /// 1570 ones), and in the Roman one with *Hymni antiqui* on (`$oldhymns`), a hymn is read from the older text, `Hymnus… ` with an `M` after its
     /// first word (`HymnusM Vespera`), when the file has one.
     func oldHymnSection(path: String, section: String) -> String {
         // `$name1 =~ s/Hymnus\S*/$&M/`: the first word starting "Hymnus", wherever it is
         // (Matins' psalter hymn is `Day0 Hymnus` → `Day0 HymnusM`, *Víribus totis*).
-        guard context.rite == .dominicanus, let word = section.firstMatch(of: /Hymnus\S*/) else { return section }
+        guard context.readsOldHymns, let word = section.firstMatch(of: /Hymnus\S*/) else { return section }
+        // `[Hymnus1 …]`, the Confessors' *Hac die lætus*, has its own English, but no English
+        // `Hymnus1M`: DO falls back on the Latin one's reference and loses that English.
+        if isEnglish, fillsOldHymnGaps, word.output == "Hymnus1" { return section }
+        if fillsOldHymnGaps, OldHymnBook.keepsPresentHymn(path: path, section: section) { return section }
         let old = section.replacingCharacters(in: word.range, with: String(word.output) + "M")
         return winningVariant(path: path, section: old) != nil ? old : section
+    }
+
+    /// Whether the Roman office fills the places where DO's option keeps the revised hymn
+    /// although its own files have the older one (`docs/hymni-antiqui.md` §3). Off with
+    /// `correctsDOErrors`, for the audit; never in the Dominican office, which is DO's.
+    private var fillsOldHymnGaps: Bool { context.hymniAntiqui && context.rite == .romanus && Self.correctsDOErrors }
+
+    /// The section an `@` line without substitutions names, in its older form when the hymn
+    /// is included from a section that has none itself: Epiphany week's Matins
+    /// (`@Sancti/01-06:Hymnus Vespera`) gives *Hostis Heródes*, the Little Office's hours
+    /// (`@:Hymnus minor`) *Meménto salútis Auctor*. An older section names the revised one on
+    /// purpose (`@:Hymnus Vespera`, unchanged), so nothing is swapped inside it.
+    private func includedOldHymn(path: String, section: String, callerSection: String?) -> String {
+        guard fillsOldHymnGaps, let callerSection, callerSection.range(of: #"Hymnus\d?M"#, options: .regularExpression) == nil else { return section }
+        return oldHymnSection(path: path, section: section)
     }
 
     /// Follows `path`'s `baseFile` chain to the first file (possibly `path` itself)
@@ -289,7 +330,7 @@ public struct SectionResolver {
         }
         let lines = ConditionalLineProcessor.resolve(lines: winner.body, context: context)
         let text = lines.joined(separator: "\n")
-        return resolveInclusionsAndMacros(in: text, depth: depth, callerPath: path)
+        return resolveInclusionsAndMacros(in: text, depth: depth, callerPath: path, callerSection: section)
     }
 
     /// Picks the winning `[Name] (condition)` variant: the *last* one (in file order)
@@ -388,7 +429,7 @@ public struct SectionResolver {
         return sectionExists(path: paschal, section: section) ? paschal : path
     }
 
-    private func resolveInclusionsAndMacros(in text: String, depth: Int, callerPath: String? = nil) -> String {
+    private func resolveInclusionsAndMacros(in text: String, depth: Int, callerPath: String? = nil, callerSection: String? = nil) -> String {
         guard depth < Self.maxInclusionDepth else {
             return "Cannot resolve too deeply nested references"
         }
@@ -431,7 +472,8 @@ public struct SectionResolver {
                     while substituted.hasSuffix("\n") { substituted.removeLast() }
                     resolvedLines.append(resolveInclusionsAndMacros(in: substituted, depth: depth + 1, callerPath: path))
                 } else {
-                    resolvedLines.append(resolveSection(path: path, section: section, depth: depth + 1))
+                    let included = inclusion.substitutions == nil ? includedOldHymn(path: path, section: section, callerSection: callerSection) : section
+                    resolvedLines.append(resolveSection(path: path, section: included, depth: depth + 1))
                 }
             } else if line.first == "$" {
                 // DO's `expand` trims the line first (`webdia.pl`, `s/\s+$//`): the English

@@ -44,6 +44,11 @@ final class SettingsStore: ObservableObject {
     @Published var priestPresent: Bool {
         didSet { defaults.set(priestPresent, forKey: Keys.priestPresent) }
     }
+    /// *Hymni antiqui* (2.1, decided 2026-12-26): the Roman hymns as they were before Urban
+    /// VIII's revision of 1632; off by default (`docs/hymni-antiqui.md`).
+    @Published var hymniAntiqui: Bool {
+        didSet { defaults.set(hymniAntiqui, forKey: Keys.hymniAntiqui) }
+    }
     @Published var showRubrics: Bool {
         didSet { defaults.set(showRubrics, forKey: Keys.showRubrics) }
     }
@@ -163,6 +168,7 @@ final class SettingsStore: ObservableObject {
 
     private enum Keys {
         static let priestPresent = "settings.priestPresent"
+        static let hymniAntiqui = "settings.hymniAntiqui"
         static let showRubrics = "settings.showRubrics"
         static let showEnglish = "settings.showEnglish"
         static let textSize = "settings.textSize"
@@ -188,6 +194,7 @@ final class SettingsStore: ObservableObject {
             defaults.object(forKey: key) == nil ? value : defaults.bool(forKey: key)
         }
         priestPresent = bool(Keys.priestPresent, default: false)
+        hymniAntiqui = bool(Keys.hymniAntiqui, default: false)
         showRubrics = bool(Keys.showRubrics, default: true)
         showEnglish = bool(Keys.showEnglish, default: false)
         let storedRaw = defaults.string(forKey: Keys.textSize)
@@ -227,7 +234,7 @@ final class SettingsStore: ObservableObject {
 }
 
 /// The settings that decide which office is assembled: the rite, its edition and office,
-/// the psalter, the English and the priest. While Settings is open the screen behind it
+/// the psalter, the hymns, the English and the priest. While Settings is open the screen behind it
 /// keeps the choice it had (`ContentView.heldChoice`), and the office is assembled and
 /// paginated again once, after the sheet has closed: changing *Editio* on 1954 Matins
 /// with English froze the Settings menu for a moment (found on the phone, 14 December 2026).
@@ -238,6 +245,7 @@ struct OfficeChoice: Equatable {
     var officium: Officium
     var rite: Rite
     var editio: Editio
+    var hymniAntiqui: Bool
 
     @MainActor init(_ settings: SettingsStore) {
         priest = settings.priestPresent
@@ -246,5 +254,6 @@ struct OfficeChoice: Equatable {
         officium = settings.officium
         rite = settings.rite
         editio = settings.effectiveEditio
+        hymniAntiqui = settings.hymniAntiqui && settings.rite == .romanus
     }
 }

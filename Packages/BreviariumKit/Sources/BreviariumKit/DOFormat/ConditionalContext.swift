@@ -51,6 +51,15 @@ public struct ConditionalContext: Equatable, Sendable {
     /// national propers — `CLAUDE.md`, Liturgical scope).
     public var dioecesis: String
 
+    /// *Hymni antiqui* (2.1, `docs/hymni-antiqui.md`): the Roman hymns as they were before
+    /// Urban VIII's revision of 1632, DO's *Use antique hymns* (`$oldhymns`). It changes
+    /// nothing under the other rites (`readsOldHymns`).
+    public var hymniAntiqui = false
+
+    /// Whether hymns are read from their older sections (`tryoldhymn`, `specials.pl:520-530`):
+    /// always in the Dominican office, by the setting in the Roman one.
+    var readsOldHymns: Bool { rite == .dominicanus || (hymniAntiqui && rite == .romanus) }
+
     public init(
         rubrica: String,
         tempore: String,

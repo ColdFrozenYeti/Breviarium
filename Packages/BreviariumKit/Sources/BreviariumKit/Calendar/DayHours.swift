@@ -1650,7 +1650,7 @@ extension HourAssembler {
             var texts = bothTexts(path: hymnLocation.path, section: hymnLocation.section, resolver: resolver, englishResolver: englishResolver)
             if let laudes = shiftMergeLaudes {
                 func merged(_ first: String, _ own: String) -> String {
-                    let own = own.replacingOccurrences(of: #"^v\. "#, with: "", options: .regularExpression)
+                    let own = own.replacingOccurrences(of: Self.joinedHymnMarker, with: "", options: .regularExpression)
                     guard let last = first.range(of: "_", options: .backwards) else { return first }
                     return String(first[..<last.lowerBound]) + "_\n" + own
                 }
