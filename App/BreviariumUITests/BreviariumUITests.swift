@@ -357,6 +357,27 @@ final class LaunchAndNavigationUITests: BreviariumUITestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+    /// The app opens on the day by the phone's own clock, not the day in UTC (2.1). The
+    /// two time zones are 26 hours apart, so whenever this runs they are on different days
+    /// and at least one of them is not on UTC's.
+    func testOpensOnTheDayOfThePhonesTimeZone() throws {
+        for name in ["Pacific/Kiritimati", "Etc/GMT+12"] {
+            let formatter = DateFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = try XCTUnwrap(TimeZone(identifier: name))
+            formatter.dateFormat = "dd-MMM-yy"
+            // An empty date leaves the app on its own clock.
+            let before = formatter.string(from: Date())
+            let app = launchApp(date: "", environment: ["TZ": name])
+            let date = app.buttons["jumpToDateButton"]
+            XCTAssertTrue(date.waitForExistence(timeout: 5))
+            let shown = date.label
+            // Two days are right only if midnight passed during the launch.
+            XCTAssertTrue([before, formatter.string(from: Date())].contains(shown), "\(name): \(shown), not \(before)")
+            app.terminate()
+        }
+    }
     /// M6's own manual checklist names "previous/next day" -- confirms the nav header's
     /// chevrons actually move the displayed date, checking the footer's short date.
     func testPreviousAndNextDayNavigationChangeTheDate() {

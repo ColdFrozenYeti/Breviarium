@@ -8,16 +8,22 @@ struct SimpleDate: Equatable {
     var month: Int
     var year: Int
 
-    /// UTC, matching `OfficeDataStore`'s own convention -- this is chrome/navigation
-    /// state, not something that should drift with the device's timezone mid-scroll.
+    /// UTC, matching `OfficeDataStore`'s own convention, for converting a day already
+    /// chosen to a `Date` and back. Never for finding out what day it is: see `today()`.
     private static var utcCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         return calendar
     }
 
-    static func today() -> SimpleDate {
-        let components = utcCalendar.dateComponents([.day, .month, .year], from: Date())
+    /// The day by the phone's own clock, as in the widgets and the reminders. It was
+    /// read in UTC until 2.1, so east of Greenwich the app opened on yesterday's office
+    /// after midnight, and west of it on tomorrow's in the evening. Always the Gregorian
+    /// calendar, whichever one the phone shows its dates in.
+    static func today(at now: Date = Date(), in timeZone: TimeZone = .current) -> SimpleDate {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let components = calendar.dateComponents([.day, .month, .year], from: now)
         return SimpleDate(day: components.day ?? 1, month: components.month ?? 1, year: components.year ?? 2000)
     }
 
