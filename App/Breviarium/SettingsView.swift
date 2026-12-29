@@ -174,7 +174,7 @@ struct OfficiumView: View {
     /// The offices under a rite. *Ambrosianus* names only the one that exists
     /// (`CLAUDE.md`, decided 2026-10-01): Compline, under the day's office.
     static func offices(of rite: Rite) -> [Officium] {
-        rite == .ambrosianus ? [.diei] : Officium.allCases
+        rite == .ambrosianus ? [.diei] : Officium.ordinary
     }
 
     static func label(for officium: Officium, rite: Rite = .romanus) -> String {
@@ -183,8 +183,11 @@ struct OfficiumView: View {
         case .diei: "Officium diei"
         case .parvumBMV: "Officium parvum B.M.V."
         case .defunctorum: "Officium defunctorum"
+        default: "Officium votivum"
         }
     }
+
+    private var chosenVotive: Bool { settings.rite == rite && settings.officium.isVotive }
 
     var body: some View {
         List {
@@ -206,10 +209,79 @@ struct OfficiumView: View {
                     }
                     .accessibilityIdentifier("officium-\(officium.rawValue)")
                 }
+                // 2.1: the votive offices, on a page of their own. Not under *Ambrosianus*.
+                if rite.usesDivinumOfficium {
+                    NavigationLink {
+                        OfficiumVotivumView(settings: settings, rite: rite)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Officium votivum")
+                                    .foregroundStyle(theme.liturgicalText)
+                                if chosenVotive, let title = settings.officium.votiveTitle {
+                                    Text(title)
+                                        .font(.footnote)
+                                        .foregroundStyle(theme.chrome)
+                                }
+                            }
+                            Spacer()
+                            if chosenVotive {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(theme.icon)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("officium-votivum")
+                }
             }
         }
         .navigationTitle(Self.name(of: rite))
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The votive offices of 2.1 (`docs/2.1_votives_plan.md`): the Dedication of a church, the
+/// common of Our Lady and the commons of the saints. Choosing one chooses the rite too.
+struct OfficiumVotivumView: View {
+    @Environment(\.theme) private var theme
+    @ObservedObject var settings: SettingsStore
+    let rite: Rite
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Officium.votives, id: \.self) { officium in
+                    Button {
+                        settings.rite = rite
+                        settings.officium = officium
+                    } label: {
+                        HStack {
+                            Text(Self.label(for: officium))
+                                .foregroundStyle(theme.liturgicalText)
+                            Spacer()
+                            if settings.rite == rite, settings.officium == officium {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(theme.icon)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("officium-\(officium.rawValue)")
+                }
+            } header: {
+                Text("Commune")
+            } footer: {
+                Text("Lasts until the end of the day, then the app returns to Officium diei.")
+                    .foregroundStyle(theme.chrome)
+            }
+        }
+        .navigationTitle("Officium votivum")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// "Unius Martyris Pontificis", under the heading *Commune*.
+    static func label(for officium: Officium) -> String {
+        let heading = officium.communeHeading ?? ""
+        return heading.prefix(1).uppercased() + heading.dropFirst()
     }
 }
 

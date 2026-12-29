@@ -29,8 +29,8 @@ class BreviariumUITestCase: XCTestCase {
         section: String? = nil, english: Bool = false, psalter: String = "vulgate", hour: String = "Vespera",
         officium: String = "diei", rubrics: Bool = true, rite: String = "romanus", expectedTitle: String? = nil,
         priest: Bool? = nil, theme: String = "classicDark", font: String = "serif", menus: String = "standard",
-        reminders: String = "{}", editio: String = "1962", hymniAntiqui: Bool = false,
-        environment: [String: String] = [:]
+        reminders: String = "{}", editio: String = "1962", votiveDay: String = BreviariumUITestCase.dayKey(),
+        hymniAntiqui: Bool = false, environment: [String: String] = [:]
     ) -> XCUIApplication {
         // Every launch starts in portrait: a failed step ends a test at once, so a rotation
         // undone at the end of a test could leak into the next ones (it did, B1-M5: a
@@ -51,6 +51,8 @@ class BreviariumUITestCase: XCTestCase {
             "-settings.reminders", reminders,
             // The edition of the Roman office (2.0 Beta 1), 1962 unless a test says otherwise.
             "-settings.editio", editio,
+            // The day a votive office was chosen on (2.1), today unless a test says otherwise.
+            "-settings.votiveDay", votiveDay,
             // The older hymns (2.1), off unless a test says otherwise.
             "-settings.hymniAntiqui", hymniAntiqui ? "YES" : "NO",
         ]
@@ -64,6 +66,13 @@ class BreviariumUITestCase: XCTestCase {
             XCTAssertTrue(app.buttons[expectedTitle ?? Self.titles[hour] ?? "Ad Vesperas"].waitForExistence(timeout: 5))
         }
         return app
+    }
+    /// A day of the simulator's own clock, as `SettingsStore.dayKey` writes it.
+    static func dayKey(daysAgo: Int = 0) -> String {
+        let calendar = Calendar(identifier: .gregorian)
+        let date = calendar.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
     }
     func waitForLabel(_ element: XCUIElement, _ label: String, timeout: TimeInterval = 5) -> Bool {
         let predicate = NSPredicate(format: "label == %@", label)
@@ -714,6 +723,66 @@ final class VotiveOfficesUITests: BreviariumUITestCase {
         XCTAssertFalse(app.buttons["hour-martyrologium"].exists)
         XCTAssertFalse(app.buttons["hour-Tertia"].exists)
         capture(app, "b4-hour-picker-defunctorum")
+    }
+    /// 2.1: Settings -> Romanus -> *Officium votivum* lists the commons, and the chosen one is
+    /// said at once.
+    func testOfficiumVotivum() {
+        let app = launchApp(date: "2026-09-16", hour: "Laudes")
+        app.buttons["settingsButton"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        app.buttons["ritusRomanus"].tap()
+        let votive = app.buttons["officium-votivum"]
+        XCTAssertTrue(votive.waitForExistence(timeout: 5))
+        votive.tap()
+        let bishop = app.buttons["officium-martyrPontifex"]
+        XCTAssertTrue(bishop.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["officium-dedicatio"].exists)
+        bishop.tap()
+        Thread.sleep(forTimeInterval: 0.4)
+        capture(app, "v21-votivum-list")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(votive.waitForExistence(timeout: 5))
+        capture(app, "v21-votivum-row")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Ad Laudes"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.8)
+        capture(app, "v21-votivum-chosen-Laudes")
+        // The Martyrology belongs to the day's office only.
+        app.buttons["hourPickerButton"].tap()
+        XCTAssertTrue(app.buttons["hour-Prima"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["hour-martyrologium"].exists)
+        app.terminate()
+    }
+    /// A votive office lasts until the end of the day it was chosen on.
+    func testOfficiumVotivumEndsWithTheDay() {
+        for (daysAgo, expected) in [(0, "Officium votivum"), (1, "Officium diei")] {
+            let app = launchApp(date: "2026-09-16", hour: "Laudes", officium: "virgo", votiveDay: Self.dayKey(daysAgo: daysAgo))
+            app.buttons["settingsButton"].tap()
+            let row = app.buttons["ritusRomanus"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(row.label.contains(expected), "chosen \(daysAgo) days ago: \(row.label)")
+            app.terminate()
+        }
+    }
+    /// The votive offices in each edition and rite: a martyr's Vespers, a church's
+    /// Dedication on a Sunday of Advent (1954), Our Lady's Lauds with English, and a
+    /// Dominican virgin's Matins.
+    func testOfficiumVotivumSnapshots() {
+        for (officium, date, hour, rite, editio, english) in [
+            ("martyrPontifex", "2026-09-16", "Vespera", "romanus", "1962", false),
+            ("dedicatio", "2026-12-06", "Laudes", "romanus", "1954", false),
+            ("beataMaria", "2026-09-16", "Laudes", "romanus", "1962", true),
+            ("virgo", "2026-09-16", "Matutinum", "dominicanus", "1962", false),
+        ] {
+            let app = launchApp(date: date, english: english, hour: hour, officium: officium, rite: rite, editio: editio)
+            for page in 1...2 {
+                Thread.sleep(forTimeInterval: 0.4)
+                capture(app, "v21-\(officium)-\(hour)-page\(page)")
+                app.swipeLeft()
+            }
+            app.terminate()
+        }
     }
     /// The Little Office: page 1 of every hour (16 September 2026), and Lauds in Advent.
     func testLittleOfficeSnapshots() {

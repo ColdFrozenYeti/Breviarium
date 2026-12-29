@@ -116,9 +116,15 @@ private func auditHymns(_ set: String, editio: Editio, hour: CanonicalHour, offi
     let corpus = bundle.makeLatinCorpus(psalter: .vulgate), english = bundle.makeEnglishCorpus()
     let calendar = bundle.makeSanctoralCalendar(rite: .romanus, editio: editio)
     var audit = HymnAudit()
-    for (offset, (date, index)) in fixture.days.sorted(by: { $0.key < $1.key }).enumerated() where offset % auditStride == 0 {
+    for (offset, (name, index)) in fixture.days.sorted(by: { $0.key < $1.key }).enumerated() where offset % auditStride == 0 {
+        // A votive Commune's page is named "C2 2026-01-01".
+        let date = String(name.suffix(10)), code = name.count > 10 ? String(name.dropLast(11)) : nil
+        let officium = try code.map { code in try #require(Officium.votives.first { $0.communeCode == code }) } ?? officium
         let parts = date.split(separator: "-").compactMap { Int($0) }
         guard auditYears.contains(parts[0]) else { continue }
+        // No votive is said in the Triduum (`VotiveCommonsAuditOracleTests`).
+        if code != nil, TemporalCycle.weekName(day: parts[2], month: parts[1], year: parts[0]) == "Quad6",
+            Computus.dayOfWeek(day: parts[2], month: parts[1], year: parts[0]) >= 4 { continue }
         func assemble(correcting: Bool) -> Hour? {
             SectionResolver.$correctsDOErrors.withValue(correcting) {
                 var context = ConditionalContextBuilder.build(
@@ -126,39 +132,42 @@ private func auditHymns(_ set: String, editio: Editio, hour: CanonicalHour, offi
                     sanctoralCalendar: calendar
                 )
                 context.hymniAntiqui = true
-                return HourAssembler(corpus: corpus, context: context, calendar: calendar, englishCorpus: english)
-                    .assemble(hour, day: parts[2], month: parts[1], year: parts[0], priest: false, officium: officium)
+                // The 1954 votives' last stanza is the app's own (`docs/rubrics-votive-commons.md`).
+                return HourAssembler.$votivesAsDO.withValue(code != nil) {
+                    HourAssembler(corpus: corpus, context: context, calendar: calendar, englishCorpus: english)
+                        .assemble(hour, day: parts[2], month: parts[1], year: parts[0], priest: false, officium: officium)
+                }
             }
         }
         audit.checked += 1
         let app = appHymn(assemble(correcting: true))
         guard index >= 0 else {
-            if app != nil { audit.problems["a hymn where DO has none", default: []].append(date) }
+            if app != nil { audit.problems["a hymn where DO has none", default: []].append(name) }
             continue
         }
         // Where DO joins two hymns (18 May 2026, 1954) it prints the second one's `v.` marker.
         let texts = fixture.texts[index].map { letters($0.replacingOccurrences(of: " v. ", with: " ")) }
         let latin = texts[0], translation = texts[1]
-        guard let app else { audit.problems["no hymn; DO \(latin.prefix(30))", default: []].append(date); continue }
+        guard let app else { audit.problems["no hymn; DO \(latin.prefix(30))", default: []].append(name); continue }
         if app.noted { audit.noted += 1 }
         if app.latin == latin, app.english == translation { continue }
         // The gaps filled: with DO's data as it is, the hymn must be DO's.
-        guard let plain = appHymn(assemble(correcting: false)) else { audit.problems["no hymn uncorrected", default: []].append(date); continue }
+        guard let plain = appHymn(assemble(correcting: false)) else { audit.problems["no hymn uncorrected", default: []].append(name); continue }
         if plain.latin != latin {
-            audit.problems["Latin: DO \(latin) | app \(plain.latin)", default: []].append(date)
+            audit.problems["Latin: DO \(latin) | app \(plain.latin)", default: []].append(name)
         } else if plain.paired, plain.english != translation {
-            audit.problems["English: DO \(translation) | app \(plain.english)", default: []].append(date)
+            audit.problems["English: DO \(translation) | app \(plain.english)", default: []].append(name)
         } else if officium == .parvumBMV ? app.latin.hasPrefix("meméntosalútisauctor") : gapDates.contains(String(date.dropFirst(5))), app.latin != latin {
-            audit.gapsFilled.append(date)
+            audit.gapsFilled.append(name)
         } else if app.latin != latin, app.latin == asPrinted(latin) || printedHymn(date, editio: editio, hour: hour).contains(where: app.latin.hasPrefix) {
             audit.asPrinted += 1
         } else if app.latin != latin {
-            audit.problems["Latin corrected on an unexpected date: DO \(latin.prefix(60)) | app \(app.latin.prefix(60))", default: []].append(date)
+            audit.problems["Latin corrected on an unexpected date: DO \(latin.prefix(60)) | app \(app.latin.prefix(60))", default: []].append(name)
         } else if app.english != translation, latin.hasPrefix("isteconféssor") || (latin.hasPrefix("laudamaterecclésia") && !app.paired) {
             // *Hac die lætus* keeps its own English, and St Mary Magdalene's other hymn has none.
             audit.englishKept += 1
         } else if app.english != translation {
-            audit.problems["English \(plain.paired ? "changed" : "unpaired in DO's data") \(latin.prefix(30)): DO \(translation.prefix(90)) | app \(app.english.prefix(90))", default: []].append(date)
+            audit.problems["English \(plain.paired ? "changed" : "unpaired in DO's data") \(latin.prefix(30)): DO \(translation.prefix(90)) | app \(app.english.prefix(90))", default: []].append(name)
         }
     }
     return audit
@@ -185,4 +194,10 @@ func hymniAntiquiAudit(editio: Editio, hour: CanonicalHour) throws {
 @Test(arguments: [Editio.e1962, .e1954], allHours)
 func hymniAntiquiLittleOfficeAudit(editio: Editio, hour: CanonicalHour) throws {
     try check(editio == .e1962 ? "1962-C12" : "1954-C12", editio: editio, hour: hour, officium: .parvumBMV)
+}
+
+/// The votive Communes, on the 2026 dates of `scripts/votives/dates.txt`.
+@Test(arguments: [Editio.e1962, .e1954], allHours)
+func hymniAntiquiVotiveCommonsAudit(editio: Editio, hour: CanonicalHour) throws {
+    try check(editio == .e1962 ? "1962-votives" : "1954-votives", editio: editio, hour: hour, officium: .diei)
 }

@@ -93,6 +93,11 @@ public struct HourAssembler {
         return context.editio == .e1954 ? responded.map { $0.mappingLatin(LatinOrthography.divinoAfflatuSpelling) } : responded
     }
 
+    /// On in the oracle audits only: a votive Commune without the commemorations the rubrics
+    /// give it (the audits leave out DO's), and with the divided Vespers of the day before
+    /// 1955, as DO has it (`docs/rubrics-votive-commons.md` §4).
+    @TaskLocal static var votivesAsDO = false
+
     /// Off in the oracle audits only (`iubeAsSaid`).
     @TaskLocal public static var saysIubeAsSaid = true
 
@@ -186,7 +191,8 @@ public struct HourAssembler {
             result = ConcurrenceResult(isFirstVespersOfTomorrow: result.isFirstVespersOfTomorrow, vespersOffice: votive)
             // Before 1955 DO keeps the day's *a capitulo* (`$antecapitulum`) under a votive:
             // its Vespers say the day's antiphons and psalms (St Clement, 23 November 2026).
-            if context.editio == .e1954 { result.aCapitulo = dayACapitulo }
+            // A Commune is a double of the I class, whose Vespers are never divided.
+            if context.editio == .e1954, officium.communeCode == nil || Self.votivesAsDO { result.aCapitulo = dayACapitulo }
         }
         let winner = result.vespersOffice
 
@@ -209,7 +215,8 @@ public struct HourAssembler {
         // (`$dayname[0]` `Pasc0`, traced 11 April 2026) at the first Vespers of Low Sunday,
         // "Vigilia Paschalis", so the Little Office's Magnificat is *Beáta Mater*. At
         // Compline it reads Low Sunday's (`Pasc1`): the Little Office's *Regína cæli*.
-        let keepsEasterSaturday = context.rite == .dominicanus && hour == .vesperae
+        // (A Commune has Low Sunday's, its Paschal texts.)
+        let keepsEasterSaturday = context.rite == .dominicanus && hour == .vesperae && officium.communeCode == nil
             && TemporalCycle.weekName(day: day, month: month, year: year).hasPrefix("Pasc0")
             && Computus.dayOfWeek(day: day, month: month, year: year) == 6
         if result.isFirstVespersOfTomorrow {
@@ -243,7 +250,8 @@ public struct HourAssembler {
         // The conditionals still see the season, through `contentContext`, and so does the
         // Incipit's *Allelúia* (`MacroContext.seasonWeekName`).
         let seasonWeekName = weekName
-        if officium != .diei { weekName = "Votiva" }
+        // The Communes are not among them, and take what the season gives any feast.
+        if officium == .parvumBMV || officium == .defunctorum { weekName = "Votiva" }
 
         // DO names the day for `(… die …)` from `$winner`, which in a votive office is the
         // votive's Commune: the Little Office on Christmas keeps its chapter, which the
@@ -258,8 +266,14 @@ public struct HourAssembler {
                 officeTitle: winner.winningRank.title,
                 rule: SectionResolver(corpus: corpus, context: contentContext).resolve(path: winner.winningPath, section: "Rule")
             )
+            // `$dayname[1]` is the votive's title (`horascommon.pl:1858`), so the Order's Marian
+            // blessings (`officio C11`) don't follow the feast the votive replaces.
+            if officium.communeCode != nil { contentContext.officio = winner.winningRank.title }
         }
         var winningRule = SectionResolver(corpus: corpus, context: contentContext).resolve(path: winner.winningPath, section: "Rule")
+        // Nine lessons for every Commune, as DO means to give it (`horascommon.pl:1829-1841`;
+        // a slip in its code gives three, `docs/rubrics-votive-commons.md` §3).
+        if officium.communeCode != nil { winningRule += "\n9 lectiones" }
         // On Our Lady's own feasts (the day's Commune is `C11`) a votive keeps the *Te Deum*
         // (`horascommon.pl`: `$rule =~ s/no Te Deum/Feria Te Deum/ if $commune =~ /C11/`),
         // e.g. the Little Office on the Purification and the Annunciation.
@@ -275,6 +289,7 @@ public struct HourAssembler {
         macroContext.officeMonth = result.isFirstVespersOfTomorrow ? Computus.addDays(1, day: day, month: month, year: year).month : month
         (macroContext.day, macroContext.month, macroContext.year) = (day, month, year)
         macroContext.seasonWeekName = seasonWeekName
+        macroContext.dayWinnerPath = dayWinnerPath
         let resolver = SectionResolver(corpus: corpus, context: contentContext, macroContext: macroContext)
 
         // `specials.pl:36-37`: an office's own `[Special <hour>]` replaces the whole hour
@@ -562,6 +577,13 @@ public struct HourAssembler {
                         }
                         oratioUnits.append(contentsOf: commemorationUnits)
                     }
+                    if hour.isMajor, officium.communeCode != nil, !Self.votivesAsDO {
+                        let commemorationUnits = assembleVotiveCommemorations(
+                            day: day, month: month, year: year, winner: winner, resolver: resolver, macroContext: macroContext,
+                            englishResolver: englishResolver
+                        )
+                        oratioUnits.append(contentsOf: commemorationUnits)
+                    }
                     if hour.isMajor, officium == .parvumBMV {
                         oratioUnits.append(contentsOf: littleOfficeCommemoration(
                             winnerPath: winner.winningPath, resolver: resolver, englishResolver: englishResolver, macroContext: macroContext
@@ -712,8 +734,12 @@ public struct HourAssembler {
                 ))
             case "Capitulum Responsorium Versus" where hour == .prima:
                 // `$commemoratio{Rule}` (`specprima.pl:119`).
-                let commemoratioRule = Commemorations(corpus: corpus, context: context, calendar: calendar)
-                    .primeCommemoration(day: day, month: month, year: year)
+                let engine = Commemorations(corpus: corpus, context: context, calendar: calendar)
+                let commemoratio = officium.communeCode == nil ? engine.primeCommemoration(day: day, month: month, year: year)
+                    : engine.votiveCommemoratio(
+                        hour: hour, day: day, month: month, year: year, votivePath: winner.winningPath, dayWinnerPath: dayWinnerPath, asDO: Self.votivesAsDO
+                    )
+                let commemoratioRule = commemoratio
                     .map { resolver.resolve(path: $0.path, section: "Rule") } ?? ""
                 sections.append(contentsOf: assemblePrimeCapitulum(
                     winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver,
@@ -775,6 +801,8 @@ public struct HourAssembler {
             case "Suffragium" where hour == .laudes || hour == .vesperae:
                 // `specials.pl:90-105`: the rule's "Omit … Suffragium" (the Office of the Dead).
                 if Self.ruleOmits(rule: macroContext.winningRule, keyword: "Suffragium", atMatins: false) { continue }
+                // Nor on a double of the I class, as a Commune is said; DO's greater double has it.
+                if officium.communeCode != nil { continue }
                 if let section = assembleSuffragium(winner: winner, resolver: resolver, macroContext: macroContext, englishResolver: englishResolver) {
                     // `delconclusio`: the suffrage takes the conclusion, so the last
                     // commemoration ends at its collect (St Paul before Septuagesima's
@@ -1022,7 +1050,16 @@ public struct HourAssembler {
             // June 2026: *Qui Corde fundis grátiam*). So at Vespers: under St Barnabas, with St
             // John of St Facundus commemorated *de sequenti*, the octave's doxology isn't
             // taken (11 June 2029).
-            if commemoratioRule.isEmpty, context.editio == .e1954, macroContext.hour == .completorium || macroContext.hour == .vesperae,
+            if commemoratioRule.isEmpty, macroContext.year > 0, Officium.isVotiveCommune(office) {
+                let engine = Commemorations(corpus: corpus, context: context, calendar: calendar)
+                let latin = SectionResolver(corpus: corpus, context: resolver.context)
+                if let c = engine.votiveCommemoratio(
+                    hour: macroContext.hour, day: macroContext.day, month: macroContext.month, year: macroContext.year, votivePath: office,
+                    dayWinnerPath: macroContext.dayWinnerPath, asDO: Self.votivesAsDO
+                ), latin.sectionExists(path: c.path, section: "Rule") {
+                    commemoratioRule = latin.resolve(path: c.path, section: "Rule")
+                }
+            } else if commemoratioRule.isEmpty, context.editio == .e1954, macroContext.hour == .completorium || macroContext.hour == .vesperae,
                 macroContext.year > 0
             {
                 let vespers = Commemorations(corpus: corpus, context: context, calendar: calendar)
@@ -1717,7 +1754,7 @@ public struct HourAssembler {
             }
             let dayWinner = dayWinnerPath ?? winnerPath
             let temporal = Occurrence.temporalPath(day: day, month: month, year: year, calendar: calendar, corpus: corpus, context: context)
-            if officium == .defunctorum && litany(dayWinner) { return true }
+            if officium != .parvumBMV && litany(dayWinner) { return true }
             // Before 1955 the Little Office's `$commemoratio` is `$scriptura`
             // (`horascommon.pl:1786`), which Lauds sets only under a saint when the page head
             // has no other line and the saint has no lessons of its own and isn't *ex*
@@ -2224,7 +2261,15 @@ public struct HourAssembler {
             else { return nil }
             return location("Versum 1")
         }()
-        guard let versumLocation = divinoAfflatuVersum ?? marianVersum ?? location("Versum \(ind)") ?? location("Versum \(4 - ind)")
+        // The Easter octave's `[Versum 2]` is the antiphon *Hæc dies*, said for the chapter and
+        // versicle; commemorated under a votive office (2.1), it has the season's versicle.
+        func versicle(_ location: (path: String, section: String)?) -> (path: String, section: String)? {
+            location.flatMap {
+                let text = resolver.resolve(path: $0.path, section: $0.section)
+                return text.hasPrefix("Ant.") || text.hasPrefix("R.") ? nil : $0
+            }
+        }
+        guard let versumLocation = versicle(divinoAfflatuVersum ?? marianVersum ?? location("Versum \(ind)") ?? location("Versum \(4 - ind)"))
             ?? Self.psalteriumVersumLocation(weekName: weekName, dayOfWeek: dayOfWeek, day: day, ind: ind, officeTitle: officeTitle, resolver: todaysResolver)
         else { return nil }
         func substituted(_ text: String, _ subs: String?, _ resolver: SectionResolver) -> String {
@@ -4056,6 +4101,8 @@ public struct HourAssembler {
         if let found = location {
             let lines = rawBoth(path: found.path, section: found.section, resolver: resolver, englishResolver: nil).latin
                 .split(separator: "\n", omittingEmptySubsequences: false)
+                // Perl's `split` drops the blank lines at the end (`CommuneOP/C7`'s, a widow's).
+                .reversed().drop { $0.trimmingCharacters(in: .whitespaces).isEmpty }
             fourLineRepeat = lines.count == 4
         }
         location = location ?? find("Responsory Vespera") ?? find("Responsory Breve Sexta") ?? find("Responsory Sexta")
@@ -4522,6 +4569,8 @@ public struct HourAssembler {
     ) -> Bool {
         // Before 1955 a saint's vigil has them too (23 June 2026), below.
         guard !winner.winningPath.hasPrefix("Sancti") || context.editio == .e1954 else { return false }
+        // `$duplex > 2`: a votive Commune is a double.
+        guard !Officium.isVotiveCommune(winner.winningPath) else { return false }
         guard rule.range(of: "Omit.*? Preces", options: [.regularExpression, .caseInsensitive]) == nil else { return false }
         guard weekName.range(of: "Pasc[67]", options: [.regularExpression, .caseInsensitive]) == nil else { return false }
 

@@ -6,7 +6,8 @@ name: Oracle audits
 # day hours (dayHoursFullRange*, split by years across four jobs since B5-M0), and from Beta 3 Matins, split
 # by years across four jobs since it alone takes over an hour, and from Beta 4 the Little
 # Office and the Office of the Dead (votive*), and from 2.0 Beta 1 the 1954 office
-# (edition1954*), and from 2.1 the older hymns (hymniAntiqui*). Split out of Kit CI in
+# (edition1954*), and from 2.1 the votive Communes (votiveCommons*) and the older hymns
+# (hymniAntiqui*). Split out of Kit CI in
 # Beta 1 (docs/PLAN.md, B1-M4) because together they take several times longer than the
 # fast suite; they still run on every pull request and main push, in parallel with Kit
 # CI, and on demand. Linux only, like Kit CI.
@@ -188,14 +189,51 @@ jobs:
           - name: 1954 office of the dead
             filter: "edition1954VotiveAudit"
             votives: C9
+          # 2.1: the votive Communes (the Dedication, Our Lady and 17 Commons of the saints),
+          # on chosen dates of 2026 and 2044, each rite in both psalters
+          # (docs/rubrics-votive-commons.md). Built for release: in debug they take several
+          # times longer.
+          - name: 1962 votive commons, day hours
+            filter: "votiveCommonsAudit|votiveCommonsBeaAudit"
+            rites: roman
+            hours: Vespera,Completorium,Tertia,Sexta,Nona,Prima,Laudes
+            release: true
+          - name: 1962 votive commons, matins
+            filter: "votiveCommonsAudit|votiveCommonsBeaAudit"
+            rites: roman
+            hours: Matutinum
+            release: true
+          - name: 1954 votive commons, day hours
+            filter: "votiveCommonsAudit|votiveCommonsBeaAudit"
+            rites: da1954
+            hours: Vespera,Completorium,Tertia,Sexta,Nona,Prima,Laudes
+            release: true
+          - name: 1954 votive commons, matins
+            filter: "votiveCommonsAudit|votiveCommonsBeaAudit"
+            rites: da1954
+            hours: Matutinum
+            release: true
+          - name: dominican votive commons, day hours
+            filter: "votiveCommonsAudit|votiveCommonsBeaAudit"
+            rites: op
+            hours: Vespera,Completorium,Tertia,Sexta,Nona,Prima,Laudes
+            release: true
+          - name: dominican votive commons, matins
+            filter: "votiveCommonsAudit|votiveCommonsBeaAudit"
+            rites: op
+            hours: Matutinum
+            release: true
           # 2.1: *Hymni antiqui*, the hymn of every hour, 1962 and 1954, 2025-2040, and the
-          # Little Office's, 2026 (docs/hymni-antiqui.md).
+          # Little Office's and the votive Communes', 2026 (docs/hymni-antiqui.md).
           - name: hymni antiqui, matins and lauds
             filter: "hymniAntiquiAudit|hymniAntiquiLittleOfficeAudit"
             hours: Matutinum,Laudes
           - name: hymni antiqui, prime to compline
             filter: "hymniAntiquiAudit|hymniAntiquiLittleOfficeAudit"
             hours: Prima,Tertia,Sexta,Nona,Vespera,Completorium
+          - name: hymni antiqui, votive commons
+            filter: "hymniAntiquiVotiveCommonsAudit"
+            release: true
     name: audits (${{ matrix.name }})
     # Pinned (12 November 2026): ubuntu-latest moved to 26.04, where
     # setup-swift fails with "Unsupported Linux platform".
@@ -213,7 +251,7 @@ jobs:
 
       - name: swift build
         working-directory: Packages/BreviariumKit
-        run: swift build --build-tests
+        run: swift build --build-tests ${{ matrix.release && '-c release -Xswiftc -enable-testing' || '' }}
 
       - name: Full-range oracle audits
         working-directory: Packages/BreviariumKit
@@ -221,4 +259,5 @@ jobs:
           BREVIARIUM_AUDIT_HOURS: ${{ matrix.hours }}
           BREVIARIUM_AUDIT_YEARS: ${{ matrix.years }}
           BREVIARIUM_AUDIT_VOTIVES: ${{ matrix.votives }}
-        run: swift test --skip-build --filter "${{ matrix.filter }}"
+          BREVIARIUM_AUDIT_RITES: ${{ matrix.rites }}
+        run: swift test --skip-build ${{ matrix.release && '-c release -Xswiftc -enable-testing' || '' }} --filter "${{ matrix.filter }}"

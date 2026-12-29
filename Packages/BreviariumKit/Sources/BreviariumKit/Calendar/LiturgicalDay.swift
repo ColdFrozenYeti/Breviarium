@@ -101,7 +101,9 @@ public struct LiturgicalCalendarEngine {
             let rank = Officium.votiveRank(path: path, resolver: SectionResolver(corpus: corpus, context: context), dayRank: nil)
         else { return nil }
         let votive = OccurrenceResult(sanctoralWins: false, winningPath: path, winningRank: rank, isSunday: dayOffice.isSunday)
-        return liturgicalDay(day: day, month: month, year: year, occurrence: votive, titleSuffix: "", hour: hour)
+        var result = liturgicalDay(day: day, month: month, year: year, occurrence: votive, titleSuffix: "", hour: hour)
+        if let title = officium.votiveTitle, !HourAssembler.votivesAsDO { result.titleBlock.nameLine = title }
+        return result
     }
 
     public func day(for hour: CanonicalHour, day: Int, month: Int, year: Int) -> LiturgicalDay? {

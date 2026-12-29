@@ -151,3 +151,16 @@ private func hymn(_ hour: Hour?) -> ShownHymn {
         }
     }
 }
+
+@Test func theOlderHymnsInVotiveCommunes() throws {
+    guard RealCorpus.bundle != nil else { return }
+    func votive(_ code: String) throws -> Officium { try #require(Officium.votives.first { $0.communeCode == code }) }
+    for editio in [Editio.e1962, .e1954] {
+        let dedication = hymn(assembled(.vesperae, 8, 7, 2026, editio: editio, officium: try votive("C8")))
+        #expect(dedication.latin.first?.hasPrefix("Urbs beáta Ierúsalem") == true, "\(editio)")
+        // Candlemas: the votive keeps its own last stanza, not the feast's, in the older words.
+        let martyr = hymn(assembled(.laudes, 2, 2, 2026, editio: editio, officium: try votive("C2")))
+        #expect(martyr.latin.joined(separator: "\n").contains("Et nunc, et in perpétuum"), "\(editio)")
+        #expect(martyr.notes == [OldHymnEnglish.note], "\(editio)")
+    }
+}

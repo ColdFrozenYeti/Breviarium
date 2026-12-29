@@ -7,8 +7,8 @@ próvidi* for *Ad régias Agni dapes*, *Urbs beáta Ierúsalem* for *Cæléstis 
 
 ## 1. Where it applies
 
-- Under *Romanus*, 1962 and 1954, with either psalter: the day's office and the Little
-  Office. The Office of the Dead has no hymns.
+- Under *Romanus*, 1962 and 1954, with either psalter: the day's office, the Little Office
+  and the votive offices. The Office of the Dead has no hymns.
 - Under *Dominicanus* the switch is greyed out: that office always has the older hymns
   (`rubrics-op1962.md`). Under *Ambrosianus* it is greyed out too.
 - The widgets show no hymn, so they don't follow it.
@@ -103,7 +103,8 @@ revised hymn's English and, where the Latin's wording differs, a small grey line
 ## 5. Tests
 
 - `HymniAntiquiAuditOracleTests`: the hymn of every hour, Latin and English, 1962 and 1954,
-  every day 2025-2040, and the Little Office's in 2026, against DO's. The fixtures
+  every day 2025-2040, the Little Office's in 2026, and the 19 votive Communes' on 62 dates
+  of 2026, against DO's. The fixtures
   (`data/oracle-fixtures/hymni-antiqui/`, made by `scripts/hymni-antiqui-fixtures.py`) keep
   the hymn alone; the ordinary audits cover the rest of the page. The gaps in section 3 are
   accepted only on their own dates, and the 1912 readings only as the audit lists them.

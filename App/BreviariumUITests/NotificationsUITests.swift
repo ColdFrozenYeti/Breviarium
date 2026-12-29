@@ -195,7 +195,9 @@ final class NotificationsUITests: BreviariumUITestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         flip(reminderSwitch(app, "Vespera"))
         let allow = springboard.alerts.firstMatch.buttons["Allow"]
-        if allow.waitForExistence(timeout: 5) {
+        // On a busy runner the alert has come up later than 5 s, after the test had gone on
+        // without it (App CI run 52133060626).
+        if allow.waitForExistence(timeout: 30) {
             // The system's alert is SpringBoard's, over the app: the whole screen.
             snap(XCUIScreen.main.screenshot(), "system-alert")
             allow.tap()

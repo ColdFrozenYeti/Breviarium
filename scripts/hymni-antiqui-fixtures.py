@@ -8,13 +8,18 @@ file, data/oracle-fixtures/hymni-antiqui/<edition>/<hour>.json.gz:
   {"texts": [[latin, english], ...], "days": {"2025-01-01": index, ...}}
 index -1 means the hour has no hymn. Text is cleaned as in oracle-worker.sh's rows.
 
+The votive Communes (docs/rubrics-votive-commons.md) go together in <edition>-votives, on the
+2026 dates of scripts/votives/dates.txt, with "C2 2026-01-01" for the date.
+
 Usage: hymni-antiqui-fixtures.py <1962|1954> <Hour> [first-year] [last-year] [C12]
+       hymni-antiqui-fixtures.py <1962|1954> <Hour> votives
 Needs only Perl with CGI.pm, like scripts/generate-fixture-set.sh.
 """
 import datetime, gzip, html, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VOTIVES = "C2 C2a C3 C3a C4 C4a C4c C5 C5a C5b C5c C6 C6a C6b C7 C7a C7b C8 C11".split()
 VERSIONS = {"1962": "Rubrics 1960 - 1960", "1954": "Divino Afflatu - 1954"}
 
 
@@ -59,15 +64,23 @@ def render(job):
 
 def main():
     edition, hour = sys.argv[1:3]
-    first, last = (int(y) for y in (sys.argv[3:5] or (2025, 2040)))
-    votive = sys.argv[5] if len(sys.argv) > 5 else ""
-    day, jobs = datetime.date(first, 1, 1), []
-    while day.year <= last:
-        jobs.append((edition, hour, day, votive))
-        day += datetime.timedelta(1)
+    if sys.argv[3:] == ["votives"]:
+        votive = "votives"
+        with open(f"{ROOT}/scripts/votives/dates.txt") as lines:
+            dates = [datetime.date.fromisoformat(line[:10]) for line in lines if line.startswith("2026")]
+        jobs = [(edition, hour, date, code) for code in VOTIVES for date in dates]
+    else:
+        first, last = (int(y) for y in (sys.argv[3:5] or (2025, 2040)))
+        votive = sys.argv[5] if len(sys.argv) > 5 else ""
+        day, jobs = datetime.date(first, 1, 1), []
+        while day.year <= last:
+            jobs.append((edition, hour, day, votive))
+            day += datetime.timedelta(1)
     texts, index, days = [], {}, {}
     with ThreadPoolExecutor(int(os.environ.get("JOBS", os.cpu_count()))) as pool:
-        for date, found in pool.map(render, jobs):
+        for job, (date, found) in zip(jobs, pool.map(render, jobs)):
+            if votive == "votives":
+                date = f"{job[3]} {date}"
             if found is None:
                 days[date] = -1
                 continue

@@ -373,6 +373,12 @@ public struct SectionResolver {
         ("TemporaOP/Quadp3-3", "Lectio1", "@Tempora/Quadp3-3:1-4", "@Tempora/Quadp3-3:Lectio1:1-4"),
         // A widow's invitatory, "sancæ" for *sanctæ* (21 August).
         ("CommuneOP/C7a", "Invit", "sancæ", "sanctæ"),
+        // First Vespers of holy women: the antiphon already ends with a full stop, and the
+        // substitution adds another (St Agnes, "ad núptias.."). In Paschaltide the Cistercian
+        // Matins it is taken from has *Allelúia* only, so DO shows no antiphon.
+        ("CommuneOP/C6", "Ant Vespera", "@CommuneCist/C6:Ant Matutinum:11 s/;;.*/.;;", "Veniénte sponso, * prudens Virgo præparáta introívit cum eo ad núptias.;;"),
+        ("CommuneOP/C7", "Ant Vespera", "s/;;.*/.;;", "s/;;.*/;;"),
+        ("CommuneOP/C7a", "Ant Vespera", "s/;;.*/.;;", "s/;;.*/;;"),
         // The Exaltation of the Cross, Matins: the antiphon of Psalm 23 is the ferial
         // suffrage's antiphon (*Per signum Crucis*, which `s/Ant. //` is written for), one
         // line above the `_` DO reads, so DO shows an empty antiphon; and a respond's colon

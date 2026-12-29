@@ -73,12 +73,35 @@ final class SettingsStore: ObservableObject {
     }
 
     /// The office said under the Roman rite (Beta 4, decided 2026-09-26): the day's by
-    /// default, the Little Office of Our Lady, or the Office of the Dead.
+    /// default, the Little Office of Our Lady, or the Office of the Dead; from 2.1 a
+    /// votive office too, which lasts until the end of the day it was chosen on.
     @Published var officium: Officium {
         didSet {
+            if officium.isVotive {
+                votiveDay = Self.dayKey()
+                defaults.set(votiveDay, forKey: Keys.votiveDay)
+            }
             defaults.set(officium.rawValue, forKey: Keys.officium)
             shareWithWidgets()
         }
+    }
+
+    /// The day the votive office was chosen on, by the phone's clock (`dayKey`).
+    private var votiveDay: String?
+
+    /// After the day it was chosen on, a votive office gives way to the day's (decided
+    /// 26 December 2026). Called when the app comes to the front, never at midnight itself,
+    /// so an office being prayed isn't taken off the screen.
+    func endVotiveOfAnotherDay() {
+        if officium.isVotive, votiveDay != Self.dayKey() { officium = .diei }
+    }
+
+    /// "2026-12-26", in the phone's own time zone.
+    static func dayKey(_ date: Date = Date()) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
     }
 
     /// The rite (Beta 5): *Romanus* by default, or *Dominicanus*, each with its offices.
@@ -153,6 +176,7 @@ final class SettingsStore: ObservableObject {
         static let pageTurn = "settings.pageTurn"
         static let psalter = "settings.psalter"
         static let officium = "settings.officium"
+        static let votiveDay = "settings.votiveDay"
         static let rite = "settings.rite"
         static let editio = "settings.editio"
         static let theme = "settings.theme"
@@ -179,6 +203,7 @@ final class SettingsStore: ObservableObject {
         pageTurn = defaults.string(forKey: Keys.pageTurn).flatMap(PageTurn.init(rawValue:)) ?? .curl
         psalter = defaults.string(forKey: Keys.psalter).flatMap(Psalter.init(rawValue:)) ?? .vulgate
         officium = defaults.string(forKey: Keys.officium).flatMap(Officium.init(rawValue:)) ?? .diei
+        votiveDay = defaults.string(forKey: Keys.votiveDay)
         rite = defaults.string(forKey: Keys.rite).flatMap(Rite.init(rawValue:)) ?? .romanus
         editio = defaults.string(forKey: Keys.editio).flatMap(Editio.init(rawValue:)) ?? .e1962
         theme = defaults.string(forKey: Keys.theme).flatMap(ThemeChoice.init(rawValue:)) ?? .classicDark
@@ -192,6 +217,7 @@ final class SettingsStore: ObservableObject {
         if let preset = ProcessInfo.processInfo.environment["BREVIARIUM_SNAPSHOT_REMINDERS"] { remindersJSON = Data(preset.utf8) }
         #endif
         reminders = remindersJSON.flatMap { try? JSONDecoder().decode([String: HourReminder].self, from: $0) } ?? [:]
+        endVotiveOfAnotherDay()
         // The widgets follow these (1.5): a fresh install, or a build from before 1.5,
         // shares them once at launch.
         shareWithWidgets()
@@ -200,7 +226,9 @@ final class SettingsStore: ObservableObject {
     /// Copies the six settings the widgets follow into the App Group (`WidgetSettings`),
     /// and has every widget redraw when they changed (decided 2026-11-14).
     private func shareWithWidgets() {
-        let shared = WidgetSettings(rite: rite, editio: editio, officium: officium, psalter: psalter, theme: theme, font: font)
+        // Under a votive office the widgets keep the day's own (decided 26 December 2026).
+        let widgetOfficium = officium.isVotive ? .diei : officium
+        let shared = WidgetSettings(rite: rite, editio: editio, officium: widgetOfficium, psalter: psalter, theme: theme, font: font)
         if shared.save() { WidgetCenter.shared.reloadAllTimelines() }
     }
 }
