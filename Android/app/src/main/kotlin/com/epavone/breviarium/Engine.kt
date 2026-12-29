@@ -1,6 +1,7 @@
 package com.epavone.breviarium
 
 import android.content.Context
+import android.content.res.AssetManager
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -21,7 +22,7 @@ object Engine {
         System.loadLibrary("BreviariumEngine")
     }
 
-    private external fun load(data: ByteArray): ByteArray?
+    private external fun load(assets: AssetManager, name: String): ByteArray?
     private external fun hour(year: Int, month: Int, day: Int, hour: Int): ByteArray?
     private external fun sweepLine(index: Int): ByteArray?
 
@@ -31,8 +32,7 @@ object Engine {
 
     /** Loads the data file the app carries. */
     fun load(context: Context) {
-        val data = context.assets.open("breviarium-data.json").use { it.readBytes() }
-        load(data)?.let { error("The engine could not read its data: ${it.decodeToString()}") }
+        load(context.assets, "breviarium-data.json")?.let { error("The engine could not read its data: ${it.decodeToString()}") }
     }
 
     /** An hour of the 1962 Roman office as plain lines; [hour] counts from Matins. */

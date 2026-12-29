@@ -1,6 +1,7 @@
 // The entry points of com.epavone.breviarium.Engine (Engine.kt). Texts cross as UTF-8 byte
 // arrays: JNI's own strings use a modified UTF-8.
 #ifdef __ANDROID__
+#include <android/asset_manager_jni.h>
 #include <jni.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -21,13 +22,20 @@ static jbyteArray take(JNIEnv *env, char *text) {
     return array;
 }
 
+// The data file is read here and not in Kotlin, because it is 15 MB and Android limits
+// how much an app's Java objects may hold, on some devices to little more than that.
 JNIEXPORT jbyteArray JNICALL
-Java_com_epavone_breviarium_Engine_load(JNIEnv *env, jobject self, jbyteArray data) {
-    jsize length = (*env)->GetArrayLength(env, data);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
-    if (bytes == NULL) return NULL; // an OutOfMemoryError is pending
-    char *failure = breviarium_load((const uint8_t *)bytes, length);
-    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+Java_com_epavone_breviarium_Engine_load(JNIEnv *env, jobject self, jobject assets, jstring name) {
+    const char *path = (*env)->GetStringUTFChars(env, name, NULL);
+    if (path == NULL) return NULL; // an OutOfMemoryError is pending
+    AAsset *asset = AAssetManager_open(AAssetManager_fromJava(env, assets), path, AASSET_MODE_BUFFER);
+    (*env)->ReleaseStringUTFChars(env, name, path);
+    if (asset == NULL) return take(env, strdup("the file is missing"));
+    const void *bytes = AAsset_getBuffer(asset);
+    char *failure = bytes == NULL
+        ? strdup("the file could not be read")
+        : breviarium_load(bytes, (intptr_t)AAsset_getLength64(asset));
+    AAsset_close(asset);
     return take(env, failure);
 }
 
